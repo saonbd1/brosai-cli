@@ -82,10 +82,91 @@ function writeAtomic(p: string, content: string): void {
   renameSync(tmp, p);
 }
 
+const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Locate old_string in content, trying progressively looser matches. Returns splice coords or a miss reason. */
+function locateEdit(content: string, oldS: string): { start: number; len: number } | { ambiguous: number } | null {
+  // 1) exact
+  let first = content.indexOf(oldS);
+  if (first >= 0) {
+    if (content.indexOf(oldS, first + oldS.length) >= 0) {
+      let count = 2, at = content.indexOf(oldS, first + oldS.length);
+      while ((at = content.indexOf(oldS, at + oldS.length)) >= 0) count++;
+      return { ambiguous: count };
+    }
+    return { start: first, len: oldS.length };
+  }
+  // 2) read_file prints "N\t<line>" gutters — models sometimes copy them into old_string
+  const guttered = oldS.split("\n").map((l) => l.replace(/^\s*\d+\t/, "")).join("\n");
+  if (guttered !== oldS) {
+    const hit = locateEdit(content, guttered);
+    if (hit && "start" in hit) return hit;
+    if (hit && "ambiguous" in hit) return hit;
+  }
+  // 3) whitespace-flexible: trailing spaces and indentation may differ from what the model saw
+  const probe = guttered !== oldS ? guttered : oldS;
+  const flex = new RegExp(probe.replace(/\r\n/g, "\n").split("\n").map(escRe).join("[ \\t]*\\r?\\n[ \\t]*"), "g");
+  let m: RegExpExecArray | null, count = 0, found: { start: number; len: number } | null = null;
+  while ((m = flex.exec(content))) {
+    count++;
+    if (count === 1) found = { start: m.index, len: m[0].length };
+    if (count > 1) return { ambiguous: count };
+    if (m[0].length === 0) flex.lastIndex++;
+  }
+  return found;
+}
+
+/** When old_string misses entirely, point the model at the closest region instead of a bare failure. */
+function editMissHint(content: string, oldS: string): string {
+  const flines = content.split("\n");
+  const needle = oldS.split("\n").map((l) => l.trim()).filter((l) => l.length >= 12).sort((a, b) => b.length - a.length)[0];
+  if (needle) {
+    const at = content.indexOf(needle);
+    if (at >= 0) {
+      const lineNo = content.slice(0, at).split("\n").length;
+      const lo = Math.max(1, lineNo - 2), hi = Math.min(flines.length, lineNo + 2);
+      const ctxLines = flines.slice(lo - 1, hi).map((l, i) => `${lo + i}\t${l}`).join("\n");
+      return `Closest match near line ${lineNo}:\n${ctxLines}\nRetry edit_file with old_string copied exactly from these lines.`;
+    }
+  }
+  return `File has ${flines.length} lines; re-read it and copy old_string verbatim, including whitespace.`;
+}
+
+/** Suggest similarly-named workspace paths when a tool gets a bad path. */
+async function pathHint(ctx: ToolContext, bad: string): Promise<string> {
+  try {
+    const norm = String(bad).replace(/\\/g, "/").replace(/^\.?\//, "");
+    const parent = norm.includes("/") ? norm.slice(0, norm.lastIndexOf("/")) : "";
+    const base = norm.slice(norm.lastIndexOf("/") + 1).toLowerCase();
+    try {
+      const dirAbs = safePath(ctx, parent || ".");
+      if (existsSync(dirAbs) && statSync(dirAbs).isDirectory()) {
+        const near = readdirSync(dirAbs).filter((e) => { const el = e.toLowerCase(); return el.includes(base) || base.includes(el); }).slice(0, 8);
+        if (near.length) return `Similar names in ${parent || "."}: ${near.join(", ")}`;
+      }
+    } catch {}
+    const files = await listWorkspaceFiles(ctx.cwd, ctx.cwd);
+    const hits = files.filter((f) => { const b = f.split("/").pop()!.toLowerCase(); return b === base || b.includes(base) || base.includes(b); }).slice(0, 5);
+    if (hits.length) return `Similar files: ${hits.join(", ")}`;
+  } catch {}
+  return "";
+}
+
+function commandHint(r: { code: number; stderr: string }): string {
+  const e = r.stderr;
+  if (r.code === 127 || /not recognized|command not found|no such file or directory/i.test(e))
+    return "Hint: command not found — check the name and that it is on PATH (Windows: `where <cmd>`).";
+  if (/is not a git repository/i.test(e))
+    return "Hint: not inside a git repository — run `git init` or cd into the repo first.";
+  if (/permission denied/i.test(e))
+    return "Hint: permission denied — check file locks/permissions; on Windows try a different shell invocation.";
+  return "";
+}
+
 export const TOOLS: ToolDef[] = [
   {
     name: "read_file",
-    description: "Read a text file with line numbers (max 2000 lines per call; page with offset/limit). Rejects binary files.",
+    description: "Read a text file with line numbers (max 2000 lines per call; page with offset/limit). Rejects binary files. Use glob/list_dir first if the path is uncertain.",
     parameters: {
       type: "object",
       properties: {
@@ -98,7 +179,10 @@ export const TOOLS: ToolDef[] = [
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       const p = safePath(ctx, args.path);
-      if (!existsSync(p)) return { ok: false, output: `File not found: ${args.path}` };
+      if (!existsSync(p)) {
+        const hint = await pathHint(ctx, args.path);
+        return { ok: false, output: `File not found: ${args.path}${hint ? `. ${hint}` : ""}` };
+      }
       if (statSync(p).isDirectory()) return { ok: false, output: `${args.path} is a directory; use list_dir` };
       try {
         const r = readLineRange(p, Number(args.offset) || 1, Number(args.limit) || 2000, MAX_OUTPUT);
@@ -130,7 +214,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "edit_file",
-    description: "Replace an exact string in a file. Fails if old_string is missing or not unique.",
+    description: "Replace an exact string in a file. Read the file first and copy old_string verbatim — whitespace must match. Fails if old_string is missing or not unique.",
     parameters: {
       type: "object",
       properties: { path: { type: "string" }, old_string: { type: "string" }, new_string: { type: "string" } },
@@ -139,7 +223,10 @@ export const TOOLS: ToolDef[] = [
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       const p = safePath(ctx, args.path);
-      if (!existsSync(p)) return { ok: false, output: `File not found: ${args.path}` };
+      if (!existsSync(p)) {
+        const hint = await pathHint(ctx, args.path);
+        return { ok: false, output: `File not found: ${args.path}${hint ? `. ${hint}` : ""}` };
+      }
       const content = readFileSync(p, "utf8");
       let oldS: string = args.old_string, newS: string = args.new_string;
       // CRLF files: the model sees/produces LF-only text, so match and write in the file's own line endings
@@ -147,21 +234,17 @@ export const TOOLS: ToolDef[] = [
         oldS = oldS.replace(/\n/g, "\r\n"); newS = newS.replace(/\r?\n/g, "\r\n");
       }
       if (!oldS) return { ok: false, output: "old_string must not be empty" };
-      const first = content.indexOf(oldS);
-      if (first < 0) return { ok: false, output: "old_string not found in file" };
-      if (content.indexOf(oldS, first + oldS.length) >= 0) {
-        let count = 2, at = content.indexOf(oldS, first + oldS.length);
-        while ((at = content.indexOf(oldS, at + oldS.length)) >= 0) count++;
-        return { ok: false, output: `old_string appears ${count} times; provide more context` };
-      }
+      const hit = locateEdit(content, oldS);
+      if (!hit) return { ok: false, output: `old_string not found in file. ${editMissHint(content, oldS)}` };
+      if ("ambiguous" in hit) return { ok: false, output: `old_string appears ${hit.ambiguous} times; provide more context` };
       // slice-splice: no regex/replacement-pattern semantics at all
-      writeAtomic(p, content.slice(0, first) + newS + content.slice(first + oldS.length));
+      writeAtomic(p, content.slice(0, hit.start) + newS + content.slice(hit.start + hit.len));
       return { ok: true, output: `Edited ${relative(ctx.cwd, p)}` };
     },
   },
   {
     name: "run_command",
-    description: "Run a shell command in the workspace (stdin closed). Returns output and exit code.",
+    description: "Run a shell command in the workspace root (stdin closed; use 'cd dir && ...' for subdirs). Returns output and exit code.",
     parameters: {
       type: "object",
       properties: {
@@ -176,9 +259,10 @@ export const TOOLS: ToolDef[] = [
       const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
       const r = await runShell(String(args.command), ctx.cwd, timeout, ctx.signal);
       const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : ""].filter(Boolean).join("\n");
+      const hint = r.code !== 0 && !r.timedOut && !r.cancelled ? commandHint(r) : "";
       return {
         ok: r.code === 0 && !r.timedOut && !r.cancelled,
-        output: `$ ${args.command}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
+        output: `$ ${args.command}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}${hint ? "\n" + hint : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
       };
     },
   },
@@ -214,7 +298,10 @@ export const TOOLS: ToolDef[] = [
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       const p = safePath(ctx, args.path ?? ".");
-      if (!existsSync(p)) return { ok: false, output: `Not found: ${args.path ?? "."}` };
+      if (!existsSync(p)) {
+        const hint = await pathHint(ctx, args.path ?? ".");
+        return { ok: false, output: `Not found: ${args.path ?? "."}${hint ? `. ${hint}` : ""}` };
+      }
       const st = statSync(p);
       if (!st.isDirectory()) return { ok: true, output: `${relative(ctx.cwd, p)}  (${st.size} bytes)` };
       const lines: string[] = [];
@@ -255,7 +342,10 @@ export const TOOLS: ToolDef[] = [
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       const src = safePath(ctx, args.from);
       const dst = safePath(ctx, args.to);
-      if (!existsSync(src)) return { ok: false, output: `Not found: ${args.from}` };
+      if (!existsSync(src)) {
+        const hint = await pathHint(ctx, args.from);
+        return { ok: false, output: `Not found: ${args.from}${hint ? `. ${hint}` : ""}` };
+      }
       if (existsSync(dst)) return { ok: false, output: `Destination exists: ${args.to}` };
       mkdirSync(dirname(dst), { recursive: true });
       renameSync(src, dst);
@@ -664,7 +754,10 @@ function applyPatch(patch: string, ctx: ToolContext): PatchResult {
         applied.push(`- ${relative(ctx.cwd, p)}`);
       } else {
         if (!existsSync(p)) { errors.push(`${s.path}: not found`); continue; }
-        const orig = readFileSync(p, "utf8").split("\n");
+        const origContent = readFileSync(p, "utf8");
+        // CRLF files: patch text is LF-normalized, so compare per-line and rejoin with the file's own EOL
+        const eol = origContent.includes("\r\n") ? "\r\n" : "\n";
+        const orig = origContent.split(/\r?\n/);
         const out: string[] = [];
         let pos = 0;
         let failed = false;
@@ -688,7 +781,7 @@ function applyPatch(patch: string, ctx: ToolContext): PatchResult {
                 if (ok) { found = i; break; }
               }
             }
-            if (found < 0) { errors.push(`${s.path}: hunk context not found`); failed = true; break; }
+            if (found < 0) { errors.push(`${s.path}: hunk context not found (read_file the target and copy the exact lines)`); failed = true; break; }
             start = found;
           }
           // emit everything up to start, then apply hunk
@@ -710,8 +803,8 @@ function applyPatch(patch: string, ctx: ToolContext): PatchResult {
         }
         if (failed) continue;
         out.push(...orig.slice(pos));
-        let content = out.join("\n");
-        if (orig.at(-1) === "" && !content.endsWith("\n")) content += "\n";
+        let content = out.join(eol);
+        if (orig.at(-1) === "" && !content.endsWith(eol)) content += eol;
         const dst = s.moveTo ? safePath(ctx, s.moveTo) : p;
         if (s.moveTo) {
           mkdirSync(dirname(dst), { recursive: true });

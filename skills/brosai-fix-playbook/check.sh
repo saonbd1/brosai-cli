@@ -10,7 +10,7 @@ absent "15 no stray src/index.ts"                        src/index.ts
 has    "15 tools/index.ts uses fast.ts"                  src/tools/index.ts 'from "./fast.ts"'
 has    "1  allowlist rejects shell metacharacters"       src/allow.ts 'const SHELL_META'
 has    "2  allowlist escapes * and ? before restoring"   src/allow.ts '.replace(/\\\*/g, ".*")'
-has    "3  edit_file uses slice-splice"                  src/tools/index.ts 'content.slice(0, first) + newS'
+has    "3  edit_file uses slice-splice"                  src/tools/index.ts 'content.slice(0, hit.start) + newS'
 lacks  "3  no String.replace with model text"            src/tools/index.ts 'content.replace(args.old_string'
 has    "4  cancel answers remaining tool_calls"          src/agent.ts 'Cancelled by user before this tool ran'
 has    "5  writeAtomic keeps mode"                       src/tools/index.ts 'function writeAtomic'
