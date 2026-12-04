@@ -15,7 +15,7 @@ sed -i "s/^export const VERSION = \".*\";/export const VERSION = \"$VER\";/" src
 grep -q "VERSION = \"$VER\"" src/update.ts || { echo "failed to bump VERSION"; exit 1; }
 
 echo "==> building binaries"
-bun build src/cli.ts --compile --outfile brosai-linux
+bun build src/cli.ts --compile --target=bun-linux-x64 --outfile brosai-linux
 bun build src/cli.ts --compile --target=bun-windows-x64 --outfile brosai.exe
 
 echo "==> zipping source"
