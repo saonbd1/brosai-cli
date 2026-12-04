@@ -11,7 +11,7 @@ Personal CLI coding agent. Give it a task in plain English — it reads, writes,
 - **Safety** — workspace path sandbox, command approval prompts (`-y` to auto-approve), `0600` config files
 - **Telegram** — chat with the agent from your phone, approve commands with buttons, and let the agent message you when it finishes
 - **Web dashboard** — `brosai web` serves a localhost UI with live SSE streaming, tool cards, approvals, sessions, images, diff/undo, provider/mode/MCP controls, and a skills manager
-- **Skills & rules** — drop `SKILL.md` files into `~/.brosai/skills/` or `.brosai/skills/`; manage them via `brosai skills` or the dashboard
+- **Skills & rules** — drop `SKILL.md` files into `~/.brosai/skills/` or `.brosai/skills/`; they load on demand via the `load_skill` tool. Manage them via `brosai skills` or the dashboard
 - **Checkpoints** — git shadow-repo snapshots every turn; `undo`, `diff`, `/checkpoints`
 - **Plan mode** — read-only tools, outputs a plan before touching anything
 - **Diagnostics** — `brosai doctor [--deep]` checks config, providers, MCP, and environment
@@ -128,7 +128,7 @@ Security notes:
 
 ## Skills
 
-Skills are reusable instruction sets the agent loads into its system prompt. Two scopes:
+Skills are reusable instruction sets the agent can pull in when a task matches. Two scopes:
 
 - **Global** — `~/.brosai/skills/<name>/SKILL.md` (Windows: `%USERPROFILE%\.brosai\skills\`)
 - **Project** — `<repo>/.brosai/skills/<name>/SKILL.md`
@@ -146,7 +146,9 @@ description: What this skill does   # shown in `brosai skills` listing
 Step-by-step guidance the agent should follow when this skill is relevant.
 ```
 
-Frontmatter is optional — without it, the first prose line becomes the description. Keep skills focused; they share the ~24k-char context budget with `AGENTS.md`/rules files.
+Frontmatter is optional — without it, the first prose line becomes the description. Keep skills focused.
+
+**On-demand loading:** the system prompt only carries a one-line index (`name — description`) per skill, so installed skills cost ~zero tokens until used. When a task matches, the agent calls `load_skill("<name>")` to fetch the full `SKILL.md`; extra files inside the skill dir (e.g. `references/api.md`) load via `load_skill("<name>", "references/api.md")`. Project skills shadow global ones with the same name. Rules files (`~/.brosai/rules/*.md`, `<repo>/.brosai/rules/*.md`) and `AGENTS.md`/`CLAUDE.md` are still always-on — use rules for standing instructions, skills for task-specific playbooks.
 
 ```bash
 brosai skills                                # list all skills

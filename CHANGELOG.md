@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.15] — 2026-12-05
+
+### Added
+- `load_skill` tool: skills now load on demand — the system prompt carries only a name+description index (~30 tokens/skill vs full bodies), and the agent fetches `SKILL.md` or any file inside the skill dir when a task matches. Read-only, works in plan mode; loaded bodies age out via tool-output pruning. Project skills shadow global ones.
+
+### Fixed
+- Context-file headers no longer leak absolute Windows paths (`AGENTS.md`, `rules/*.md` show relative/basenames)
+
 ## [v0.6.14] — 2026-12-05
 
 ### Fixed
@@ -159,7 +167,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 - Providers: Anthropic, OpenAI, OpenRouter, Vercel AI Gateway, DeepSeek, Cerebras, Groq, Ollama, custom OpenAI-compatible
 - Sessions with `--continue`/`--resume`; workspace sandbox; streaming output
 
-[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.14...HEAD
+[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.15...HEAD
+[v0.6.15]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.15
 [v0.6.14]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.14
 [v0.6.13]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.13
 [v0.6.12]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.12
