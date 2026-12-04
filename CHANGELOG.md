@@ -1,0 +1,172 @@
+# Changelog
+
+All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
+
+## [v0.6.13] — 2026-12-05
+
+### Added
+- `skills/brosai-fix-playbook` — regression checklist skill (`check.sh` verifies all 21 fixes)
+
+### Fixed
+- **429 resilience**: rate limits retry up to 2 minutes honoring `retry-after` (was ~7s), so Cerebras TPM windows self-heal mid-task
+- ~50% fewer tokens/request on tool-heavy sessions: old tool outputs stubbed after 15 messages, 15k char output cap (head+tail), smaller compaction input
+- `edit_file`: no more `$&`/`$1`/`$'` corruption (`String.replace` → slice-splice); CRLF-aware matching
+- Workspace sandbox blocks symlink escapes (realpath check)
+- Writes preserve `+x` permission bits via `writeAtomic`
+- `read_file` streams line ranges, rejects binaries, hints `offset=` paging
+- `run_command` uses `runShell`: abort signal, process-group kill, closed stdin, timeout clamp
+- `web_fetch` caps bodies at 2MB; `grep` is ripgrep-backed (+`ignore_case`/`context`/`files_only`); `glob` respects `.gitignore`
+- Telegram bot goes idle before replying; `brosai update` refuses macOS (no prebuilt binary)
+- Dead `src/index.ts` removed — community perf patch now lives in the real `tools/index.ts`
+
+### Changed
+- Trimmed tool descriptions (fewer schema tokens per request)
+- `release.sh` pins Linux build target; `.gitattributes` enforces LF endings
+
+## [v0.6.12] — 2026-12-05
+
+### Added
+- Mid-turn context compaction (was turn-start only)
+- Dashboard: manual todo add/toggle, `POST /api/approve-all` for unattended web sessions
+
+### Fixed
+- Web: 30-day auth cookie, localhost auth bypass, SIGINT shutdown, stuck thinking bubble
+
+## [v0.6.11] — 2026-11-20
+
+### Fixed
+- Self-update targets `execPath` (works inside compiled binaries)
+- Ported safe fixes from community patch
+
+## [v0.6.10] — 2026-11-20
+
+### Fixed
+- Web auth skipped for localhost, kept for public hostnames
+
+## [v0.6.9] — 2026-11-20
+
+### Fixed
+- Self-update path inside compiled binaries
+
+## [v0.6.8] — 2026-11-20
+
+### Added
+- `web_search` tool + deep-research skill
+- Dashboard Ctrl+K command palette
+
+## [v0.6.7] — 2026-11-20
+
+### Added
+- Agent-managed MCP servers (`mcp_list`/`mcp_add`/`mcp_remove`, hot-reload)
+- `/context` and `/compact` REPL commands
+
+## [v0.6.6] — 2026-11-20
+
+### Fixed
+- Web dashboard SSE heartbeat for proxy compatibility
+
+## [v0.6.5] — 2026-11-18
+
+### Added
+- `BROS_WEB_TOKEN` auth for `brosai web` + starter skills
+
+## [v0.6.4] — 2026-11-18
+
+### Added
+- Skills management: CLI, web API, dashboard upload
+
+## [v0.6.3] — 2026-11-18
+
+### Changed
+- Web dashboard theme and branding polish
+
+## [v0.6.2] — 2026-11-18
+
+### Added
+- Session history rendering in web dashboard
+- `brosai doctor` diagnostics command
+
+### Fixed
+- Thinking indicator while agent works
+
+## [v0.6.1] — 2026-11-18
+
+### Added
+- `brosai web` auto-opens dashboard in browser
+
+## [v0.6.0] — 2026-11-18
+
+### Added
+- `brosai web` localhost chat UI: SSE streaming, provider picker, plan/act toggle, MCP manager
+- `release.sh` one-command release with source zip
+
+### Fixed
+- Agent turn aborts when web client disconnects
+- Failed update checks no longer cached for 24h
+
+## [v0.5.0] — 2026-11-17
+
+### Added
+- `brosai web` — localhost chat UI
+- Self-update: `brosai update` + daily release check
+- Telegram bot integration (chat, approvals via buttons)
+- `auth.ts`/`runtime.ts`/`services.ts` module split
+
+## [v0.4.0] — 2026-11-16
+
+### Added
+- MCP Streamable HTTP transport + install scripts
+- `spawn_agent` subagent tool
+
+## [v0.3.0] — 2026-11-16
+
+### Added
+- Image input support (vision models)
+- Interactive `/provider` and `/model` pickers; per-provider display names (Colibri)
+
+### Fixed
+- Double-typed input at approval prompts
+
+## [v0.2.0] — 2026-11-16
+
+### Added
+- First-run setup wizard
+- Assistant output rendered as terminal markdown
+- `connect_service` tool + `brosai auth github` device-flow OAuth
+- `apply_patch` tool; MCP `--env` support
+- Project instructions/skills loaded into system prompt
+- MCP client (stdio) + `brosai mcp` commands
+- Context compaction; REPL `/status` `/sessions` tab completion
+- Tools: `list_dir`, `move_file`, `web_fetch`, `todo_write`
+- Ollama provider + `brosai models` CLI
+- Git shadow-repo checkpoints with undo; plan mode; command approval UX (read-only auto-approve, allowlist, approve-all)
+- Session-scoped approval state; token/cost tracking; `/diff` command
+
+## [v0.1.0] — 2026-11-16
+
+### Added
+- Initial release: agent loop with read/write/edit/run/glob/grep tools
+- Providers: Anthropic, OpenAI, OpenRouter, Vercel AI Gateway, DeepSeek, Cerebras, Groq, Ollama, custom OpenAI-compatible
+- Sessions with `--continue`/`--resume`; workspace sandbox; streaming output
+
+[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.13...HEAD
+[v0.6.13]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.13
+[v0.6.12]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.12
+[v0.6.11]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.11
+[v0.6.10]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.10
+[v0.6.9]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.9
+[v0.6.8]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.8
+[v0.6.7]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.7
+[v0.6.6]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.6
+[v0.6.5]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.5
+[v0.6.4]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.4
+[v0.6.3]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.3
+[v0.6.2]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.2
+[v0.6.1]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.1
+[v0.6.0]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.0
+[v0.5.0]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.5.0
+[v0.4.0]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.4.0
+[v0.3.0]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.3.0
+[v0.2.0]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.2.0
+[v0.1.0]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.1.0
