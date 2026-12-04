@@ -1,5 +1,5 @@
 import { chatStream, type ChatMessage, type ToolSpec } from "./providers/index.ts";
-import { compactHistory } from "./compact.ts";
+import { compactHistory, pruneOldToolOutputs } from "./compact.ts";
 import { runTool, toolSpecs, TOOLS, type ToolContext, type ToolDef, type ToolResult } from "./tools/index.ts";
 import type { ResolvedProvider } from "./secrets.ts";
 
@@ -68,6 +68,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     let turnContent = "";
     const toolCalls: { id: string; name: string; arguments: string }[] = [];
 
+    pruneOldToolOutputs(messages);
     // Mid-turn compaction: one turn can grow history far past the window (100 steps
     // × tool outputs), and turn-start compaction alone can't catch that. Check before
     // every model call; compactHistory early-returns cheaply when under budget.

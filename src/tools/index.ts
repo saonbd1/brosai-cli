@@ -35,11 +35,14 @@ export interface ToolResult {
   output: string;
 }
 
-const MAX_OUTPUT = 30_000;
+const MAX_OUTPUT = 15_000;
 
 function clip(s: string): string {
   if (s.length <= MAX_OUTPUT) return s;
-  return s.slice(0, MAX_OUTPUT) + `\n…[truncated ${s.length - MAX_OUTPUT} chars]`;
+  // Keep head + tail: command errors and final lines matter as much as the start.
+  const head = Math.floor(MAX_OUTPUT * 0.7);
+  const tail = MAX_OUTPUT - head;
+  return s.slice(0, head) + `\n…[${s.length - MAX_OUTPUT} chars omitted]…\n` + s.slice(-tail);
 }
 
 export function safePath(ctx: ToolContext, p: string): string {
@@ -240,7 +243,7 @@ export const TOOLS: ToolDef[] = [
       type: "object",
       properties: {
         url: { type: "string" },
-        max_chars: { type: "integer", description: "Max characters to return (default 30000)" },
+        max_chars: { type: "integer", description: "Max characters to return (default 15000)" },
       },
       required: ["url"],
       additionalProperties: false,
@@ -266,7 +269,7 @@ export const TOOLS: ToolDef[] = [
             .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
             .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
         }
-        const max = Math.min(args.max_chars ?? 30_000, 100_000);
+        const max = Math.min(args.max_chars ?? MAX_OUTPUT, 100_000);
         return { ok: true, output: clip(text.length > max ? text.slice(0, max) + `\n…[truncated ${text.length - max} chars]` : text) };
       } catch (e) {
         return { ok: false, output: `Fetch failed: ${e instanceof Error ? e.message : String(e)}` };

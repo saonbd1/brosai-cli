@@ -16,6 +16,22 @@ const SUMMARIZE_PROMPT = `You are compressing a coding-agent conversation to sav
 - current state and next steps
 Be dense and factual. Output only the summary.`;
 
+// Tool results dominate history size (each can be ~15k chars) but are only
+// useful while recent — the model can always re-read a file or re-run a
+// command. Once a result is well behind the tail, stub it out.
+const TOOL_PRUNE_KEEP = 15;
+const TOOL_PRUNE_MIN_CHARS = 800;
+
+export function pruneOldToolOutputs(messages: ChatMessage[]): void {
+  const cutoff = messages.length - TOOL_PRUNE_KEEP;
+  for (let i = 1; i < cutoff; i++) {
+    const m = messages[i];
+    if (m.role === "tool" && typeof m.content === "string" && m.content.length > TOOL_PRUNE_MIN_CHARS) {
+      m.content = `[${m.name ?? "tool"} output omitted — ${m.content.length} chars]`;
+    }
+  }
+}
+
 /**
  * If history exceeds ~80% of maxTokens, summarize the older portion via the
  * provider and keep the most recent messages verbatim. Returns history unchanged
@@ -43,7 +59,7 @@ export async function compactHistory(
   let serialized = "";
   for (const m of older) {
     const line = `${m.role}: ${typeof m.content === "string" ? m.content : JSON.stringify(m.content)}${m.tool_calls ? " [tool_calls]" : ""}\n`;
-    if (serialized.length + line.length > 120_000) { serialized += "…[truncated]"; break; }
+    if (serialized.length + line.length > 64_000) { serialized += "…[truncated]"; break; }
     serialized += line;
   }
 
