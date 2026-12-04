@@ -43,6 +43,8 @@ Download the binary for your platform from [Releases](../../releases) (or copy i
 | Windows x64 | `brosai.exe` |
 | Linux x64 | `brosai-linux` |
 
+Release notes for each version are in [CHANGELOG.md](CHANGELOG.md).
+
 ```bash
 # Linux/macOS-style
 chmod +x brosai-linux
