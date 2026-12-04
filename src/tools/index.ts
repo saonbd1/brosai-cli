@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { BinaryFileError, grepWorkspace, globMatcher, hasRipgrep, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
 
 export interface TodoItem {
   content: string;
@@ -28,6 +28,8 @@ export interface ToolContext {
     add(name: string, cfg: { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }): Promise<{ ok: boolean; error?: string; tools?: number }>;
     remove(name: string): Promise<{ ok: boolean; error?: string }>;
   };
+  /** Aborts long-running tools (shell, fetch) when the user cancels. */
+  signal?: AbortSignal;
 }
 
 export interface ToolResult {
@@ -45,30 +47,51 @@ function clip(s: string): string {
   return s.slice(0, head) + `\n…[${s.length - MAX_OUTPUT} chars omitted]…\n` + s.slice(-tail);
 }
 
+function isInside(base: string, target: string): boolean {
+  const rel = relative(base, target);
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
+}
+
+/** Resolve symlinks on the deepest existing ancestor so links can't point out of the workspace. */
+function realish(p: string): string {
+  let cur = p;
+  const tail: string[] = [];
+  for (;;) {
+    try { return join(realpathSync(cur), ...tail.reverse()); } catch {
+      const parent = dirname(cur);
+      if (parent === cur) return p;
+      tail.push(cur.slice(parent.length).replace(/^[\\/]+/, ""));
+      cur = parent;
+    }
+  }
+}
+
 export function safePath(ctx: ToolContext, p: string): string {
   const abs = isAbsolute(p) ? resolve(p) : resolve(ctx.cwd, p);
-  const rel = relative(ctx.cwd, abs);
-  if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`Path escapes workspace: ${p}`);
+  if (!isInside(ctx.cwd, abs)) throw new Error(`Path escapes workspace: ${p}`);
+  if (!isInside(realish(ctx.cwd), realish(abs))) throw new Error(`Path escapes workspace via symlink: ${p}`);
   return abs;
 }
 
-function lineSlice(content: string, offset?: number, limit?: number): string {
-  const lines = content.split("\n");
-  const start = Math.max(0, (offset ?? 1) - 1);
-  const end = limit != null ? start + limit : lines.length;
-  return lines.slice(start, end).map((l, i) => `${start + i + 1}\t${l}`).join("\n");
+/** Atomic write that keeps the existing file's permission bits (e.g. the +x on scripts). */
+function writeAtomic(p: string, content: string): void {
+  let mode = 0o666;
+  try { mode = statSync(p).mode & 0o777; } catch {}
+  const tmp = `${p}.tmp-${process.pid}`;
+  writeFileSync(tmp, content, { encoding: "utf8", mode });
+  renameSync(tmp, p);
 }
 
 export const TOOLS: ToolDef[] = [
   {
     name: "read_file",
-    description: "Read a text file from the workspace. Returns line-numbered content.",
+    description: "Read a text file with line numbers (max 2000 lines per call; page with offset/limit). Rejects binary files.",
     parameters: {
       type: "object",
       properties: {
-        path: { type: "string", description: "File path relative to workspace root" },
-        offset: { type: "integer", description: "1-based line to start from" },
-        limit: { type: "integer", description: "Max lines to return" },
+        path: { type: "string" },
+        offset: { type: "integer", description: "1-based start line" },
+        limit: { type: "integer" },
       },
       required: ["path"],
       additionalProperties: false,
@@ -76,7 +99,17 @@ export const TOOLS: ToolDef[] = [
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       const p = safePath(ctx, args.path);
       if (!existsSync(p)) return { ok: false, output: `File not found: ${args.path}` };
-      return { ok: true, output: clip(lineSlice(readFileSync(p, "utf8"), args.offset, args.limit)) };
+      if (statSync(p).isDirectory()) return { ok: false, output: `${args.path} is a directory; use list_dir` };
+      try {
+        const r = readLineRange(p, Number(args.offset) || 1, Number(args.limit) || 2000, MAX_OUTPUT);
+        if (!r.lines.length) return { ok: true, output: r.size === 0 ? "(empty file)" : `(no lines in range; file has fewer than ${r.first} lines)` };
+        const body = r.lines.map((l, i) => `${r.first + i}\t${l}`).join("\n");
+        const next = r.first + r.lines.length;
+        return { ok: true, output: r.more ? `${body}\n…[more lines available; continue with offset=${next}]` : body };
+      } catch (e) {
+        if (e instanceof BinaryFileError) return { ok: false, output: `${args.path}: ${e.message}; not read` };
+        throw e;
+      }
     },
   },
   {
@@ -91,9 +124,7 @@ export const TOOLS: ToolDef[] = [
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       const p = safePath(ctx, args.path);
       mkdirSync(dirname(p), { recursive: true });
-      const tmp = `${p}.tmp-${process.pid}`;
-      writeFileSync(tmp, args.content, "utf8");
-      renameSync(tmp, p);
+      writeAtomic(p, args.content);
       return { ok: true, output: `Wrote ${relative(ctx.cwd, p)} (${args.content.length} bytes)` };
     },
   },
@@ -110,44 +141,50 @@ export const TOOLS: ToolDef[] = [
       const p = safePath(ctx, args.path);
       if (!existsSync(p)) return { ok: false, output: `File not found: ${args.path}` };
       const content = readFileSync(p, "utf8");
-      const count = content.split(args.old_string).length - 1;
-      if (count === 0) return { ok: false, output: "old_string not found in file" };
-      if (count > 1) return { ok: false, output: `old_string appears ${count} times; provide more context` };
-      const tmp = `${p}.tmp-${process.pid}`;
-      writeFileSync(tmp, content.replace(args.old_string, args.new_string), "utf8");
-      renameSync(tmp, p);
+      let oldS: string = args.old_string, newS: string = args.new_string;
+      // CRLF files: the model sees/produces LF-only text, so match and write in the file's own line endings
+      if (content.includes("\r\n") && !oldS.includes("\r\n") && oldS.includes("\n")) {
+        oldS = oldS.replace(/\n/g, "\r\n"); newS = newS.replace(/\r?\n/g, "\r\n");
+      }
+      if (!oldS) return { ok: false, output: "old_string must not be empty" };
+      const first = content.indexOf(oldS);
+      if (first < 0) return { ok: false, output: "old_string not found in file" };
+      if (content.indexOf(oldS, first + oldS.length) >= 0) {
+        let count = 2, at = content.indexOf(oldS, first + oldS.length);
+        while ((at = content.indexOf(oldS, at + oldS.length)) >= 0) count++;
+        return { ok: false, output: `old_string appears ${count} times; provide more context` };
+      }
+      // slice-splice: no regex/replacement-pattern semantics at all
+      writeAtomic(p, content.slice(0, first) + newS + content.slice(first + oldS.length));
       return { ok: true, output: `Edited ${relative(ctx.cwd, p)}` };
     },
   },
   {
     name: "run_command",
-    description: "Run a shell command in the workspace. Returns stdout+stderr and exit code.",
+    description: "Run a shell command in the workspace (stdin closed). Returns output and exit code.",
     parameters: {
       type: "object",
       properties: {
         command: { type: "string" },
-        timeout_ms: { type: "integer", description: "Default 120000" },
+        timeout_ms: { type: "integer" },
       },
       required: ["command"],
       additionalProperties: false,
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       if (ctx.approve && !(await ctx.approve(args.command))) return { ok: false, output: "Command denied by user" };
-      const timeout = Math.min(args.timeout_ms ?? 120_000, 600_000);
-      const isWin = process.platform === "win32";
-      const shell = isWin ? "cmd.exe" : "/bin/bash";
-      const shellArgs = isWin ? ["/d", "/s", "/c", args.command] : ["-lc", args.command];
-      return await new Promise((resolvePromise) => {
-        execFile(shell, shellArgs, { cwd: ctx.cwd, timeout, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
-          const code = err && typeof (err as any).code === "number" ? (err as any).code : err ? 1 : 0;
-          resolvePromise({ ok: code === 0, output: clip(`$ ${args.command}\n${stdout ?? ""}${stderr ? "\n[stderr]\n" + stderr : ""}\n[exit ${code}]`) });
-        });
-      });
+      const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
+      const r = await runShell(String(args.command), ctx.cwd, timeout, ctx.signal);
+      const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : ""].filter(Boolean).join("\n");
+      return {
+        ok: r.code === 0 && !r.timedOut && !r.cancelled,
+        output: `$ ${args.command}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
+      };
     },
   },
   {
     name: "glob",
-    description: "List files matching a glob pattern under the workspace (e.g. 'src/**/*.ts').",
+    description: "Find workspace files by glob, e.g. 'src/**/*.ts' or '*.ts' (any depth). Respects .gitignore.",
     parameters: {
       type: "object",
       properties: { pattern: { type: "string" } },
@@ -155,25 +192,13 @@ export const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
-      const results: string[] = [];
-      const regex = globToRegex(args.pattern);
-      const skip = new Set(["node_modules", ".git", "dist", ".next", "target", ".venv", "__pycache__"]);
-      const walk = (dir: string, depth: number) => {
-        if (depth > 12 || results.length > 500) return;
-        let entries: string[];
-        try { entries = readdirSync(dir); } catch { return; }
-        for (const name of entries) {
-          if (skip.has(name) || name.startsWith(".")) continue;
-          const full = join(dir, name);
-          try {
-            if (statSync(full).isDirectory()) walk(full, depth + 1);
-            else if (regex.test(relative(ctx.cwd, full))) results.push(relative(ctx.cwd, full));
-          } catch {}
-          if (results.length > 500) return;
-        }
-      };
-      walk(ctx.cwd, 0);
-      return { ok: true, output: results.length ? results.join("\n") : "No matches" };
+      const files = await listWorkspaceFiles(ctx.cwd, ctx.cwd);
+      const match = globMatcher(globToRegex, String(args.pattern));
+      const hits: string[] = [];
+      let total = 0;
+      for (const f of files) if (match(f)) { total++; if (hits.length < 500) hits.push(f); }
+      if (!total) return { ok: true, output: "No matches" };
+      return { ok: true, output: hits.join("\n") + (total > hits.length ? `\n…[${total - hits.length} more matches; narrow the pattern]` : "") };
     },
   },
   {
@@ -214,7 +239,8 @@ export const TOOLS: ToolDef[] = [
         }
       };
       walk(p, 0, "");
-      return { ok: true, output: clip(lines.length ? lines.join("\n") : "(empty directory)") };
+      const more = lines.length > 500 ? "\n…[listing truncated at 500 entries; list a subdirectory]" : "";
+      return { ok: true, output: clip(lines.length ? lines.slice(0, 500).join("\n") + more : "(empty directory)") };
     },
   },
   {
@@ -259,7 +285,8 @@ export const TOOLS: ToolDef[] = [
         if (!ct.includes("text") && !ct.includes("json") && !ct.includes("xml") && !ct.includes("html")) {
           return { ok: false, output: `Unsupported content-type: ${ct} (only text-like content)` };
         }
-        let text = await res.text();
+        const body = await readBodyCapped(res, 2_000_000);
+        let text = body.text;
         if (ct.includes("html") || /<html|<body|<div/i.test(text.slice(0, 2000))) {
           text = text
             .replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -270,7 +297,8 @@ export const TOOLS: ToolDef[] = [
             .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
         }
         const max = Math.min(args.max_chars ?? MAX_OUTPUT, 100_000);
-        return { ok: true, output: clip(text.length > max ? text.slice(0, max) + `\n…[truncated ${text.length - max} chars]` : text) };
+        const note = body.truncated ? "\n…[page larger than 2 MB; only the beginning was read]" : "";
+        return { ok: true, output: clip(text.length > max ? text.slice(0, max) + `\n…[truncated ${text.length - max} chars]` : text + note) };
       } catch (e) {
         return { ok: false, output: `Fetch failed: ${e instanceof Error ? e.message : String(e)}` };
       }
@@ -325,7 +353,7 @@ export const TOOLS: ToolDef[] = [
     description: "Apply a Codex-style patch to files in the workspace. Format:\n*** Begin Patch\n*** Add File: path\n+line\n*** Update File: path\n@@ optional context\n context_line\n-old_line\n+new_line\n*** Delete File: path\n*** Move to: newpath (after Update File)\n*** End Patch",
     parameters: {
       type: "object",
-      properties: { patch: { type: "string", description: "The full patch text between Begin Patch and End Patch markers" } },
+      properties: { patch: { type: "string" } },
       required: ["patch"],
       additionalProperties: false,
     },
@@ -340,7 +368,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "connect_service",
-    description: "Connect an external account/service via OAuth device flow. Currently supports 'github'. Prints a verification link + code for the user to authorize, then waits.",
+    description: "Connect an external service via OAuth device flow (currently 'github'); shows the user a code to authorize.",
     parameters: {
       type: "object",
       properties: { service: { type: "string", enum: ["github"], description: "Service to connect" } },
@@ -395,57 +423,44 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "grep",
-    description: "Search file contents for a regex under the workspace. Returns path:line:match.",
+    description: "Regex search of file contents (ripgrep if installed). Returns path:line:text.",
     parameters: {
       type: "object",
       properties: {
         pattern: { type: "string" },
-        path: { type: "string", description: "Subdirectory to search (default: workspace root)" },
-        glob: { type: "string", description: "Optional file glob filter e.g. '*.ts'" },
+        path: { type: "string" },
+        glob: { type: "string", description: "e.g. '*.ts'" },
+        ignore_case: { type: "boolean" },
+        context: { type: "integer", description: "Context lines (max 10)" },
+        files_only: { type: "boolean" },
       },
       required: ["pattern"],
       additionalProperties: false,
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
-      let re: RegExp;
-      try { re = new RegExp(args.pattern); } catch (e) { return { ok: false, output: `Bad regex: ${e}` }; }
-      const base = args.path ? safePath(ctx, args.path) : ctx.cwd;
-      const globRe = args.glob ? globToRegex(args.glob) : null;
-      const skip = new Set(["node_modules", ".git", "dist", ".next", "target"]);
-      const hits: string[] = [];
-      const walk = (dir: string, depth: number) => {
-        if (depth > 12 || hits.length > 300) return;
-        let entries: string[];
-        try { entries = readdirSync(dir); } catch { return; }
-        for (const name of entries) {
-          if (skip.has(name)) continue;
-          const full = join(dir, name);
-          let st;
-          try { st = statSync(full); } catch { continue; }
-          if (st.isDirectory()) { walk(full, depth + 1); continue; }
-          if (globRe && !globRe.test(relative(ctx.cwd, full))) continue;
-          if (st.size > 2_000_000) continue;
-          let text: string;
-          try { text = readFileSync(full, "utf8"); } catch { continue; }
-          const lines = text.split("\n");
-          for (let i = 0; i < lines.length && hits.length < 300; i++) {
-            if (re.test(lines[i])) hits.push(`${relative(ctx.cwd, full)}:${i + 1}: ${lines[i].slice(0, 300)}`);
-          }
-          if (hits.length > 300) return;
-        }
-      };
-      walk(base, 0);
-      return { ok: true, output: clip(hits.length ? hits.join("\n") : "No matches") };
+      try { new RegExp(args.pattern); } catch (e) {
+        // JS regex rejected it; ripgrep may still accept it (e.g. (?i) flags), so only fail when rg is unavailable
+        if (!hasRipgrep()) return { ok: false, output: `Bad regex: ${e}` };
+      }
+      const abs = args.path ? safePath(ctx, args.path) : ctx.cwd;
+      if (!existsSync(abs)) return { ok: false, output: `Not found: ${args.path}` };
+      const target = relative(ctx.cwd, abs) || ".";
+      const out = await grepWorkspace({
+        pattern: String(args.pattern), cwd: ctx.cwd, target, glob: args.glob ? String(args.glob) : undefined,
+        ignoreCase: args.ignore_case === true, context: Math.max(0, Number(args.context) || 0), filesOnly: args.files_only === true,
+        maxResults: 300, signal: ctx.signal,
+      }, globToRegex, abs);
+      return { ok: true, output: clip(out) };
     },
   },
   {
     name: "spawn_agent",
-    description: "Delegate a task to a sub-agent with fresh context. Use for parallelizable or self-contained subtasks (exploration, research, implementation). Returns the sub-agent's final report.",
+    description: "Delegate a self-contained subtask to a sub-agent with fresh context; returns its final report.",
     parameters: {
       type: "object",
       properties: {
-        prompt: { type: "string", description: "Complete, self-contained instructions for the sub-agent" },
-        read_only: { type: "boolean", description: "If true, sub-agent gets read-only tools (explore/research). Default false." },
+        prompt: { type: "string", description: "Self-contained instructions" },
+        read_only: { type: "boolean", description: "Read-only tools (explore/research)" },
       },
       required: ["prompt"],
       additionalProperties: false,
@@ -705,9 +720,7 @@ function applyPatch(patch: string, ctx: ToolContext): PatchResult {
           unlinkSync(p);
           applied.push(`${relative(ctx.cwd, p)} -> ${relative(ctx.cwd, dst)}`);
         } else {
-          const tmp = `${p}.tmp-${process.pid}`;
-          writeFileSync(tmp, content, "utf8");
-          renameSync(tmp, p);
+          writeAtomic(p, content);
           applied.push(`~ ${relative(ctx.cwd, p)}`);
         }
       }

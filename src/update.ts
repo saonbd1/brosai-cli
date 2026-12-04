@@ -66,6 +66,7 @@ export function updateTarget(execPath: string = process.execPath): string | null
 /** Download and install the latest release binary over the running executable. */
 export async function selfUpdate(): Promise<string> {
   if (!updateTarget()) return "running from source — update with: git pull (or reinstall the release binary)";
+  if (process.platform === "darwin") return "no prebuilt macOS binary is published; update from source with: git pull";
   const tag = await fetchLatestTag();
   if (!tag) throw new Error("could not fetch latest release");
   if (cmpVer(tag, VERSION) <= 0) return `already up to date (v${VERSION})`;

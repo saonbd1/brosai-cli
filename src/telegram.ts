@@ -370,10 +370,12 @@ export async function runTelegramBot(o: BotOptions): Promise<void> {
         events: { onToolStart },
       });
       if (statusId && statusId > 0) tg(s!.token, "deleteMessage", { chat_id: chatId, message_id: statusId }).catch(() => {});
+      clearInterval(typing); running = null; // idle BEFORE the reply goes out: a fast follow-up must not be told "busy"
       if (ac.signal.aborted) await reply("Cancelled.");
       else await reply(`${out || "(no output)"}\n\n— ${session.steps - stepsBefore} steps · est ${formatCost(session.costUsd)}`);
     } catch (e) {
       if (statusId && statusId > 0) tg(s!.token, "deleteMessage", { chat_id: chatId, message_id: statusId }).catch(() => {});
+      clearInterval(typing); running = null;
       await reply(`Error: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       clearInterval(typing);
