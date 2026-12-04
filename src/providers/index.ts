@@ -45,29 +45,52 @@ export interface AssistantTurn {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Cerebras-style TPM quotas refill continuously, so a per-minute window needs
+// up to ~60s to recover — far longer than the 5xx backoff below.
+const RATE_LIMIT_BUDGET_MS = 120_000;
+
+function retryAfterMs(res: Response): number | null {
+  const raw = res.headers.get("retry-after");
+  if (!raw) return null;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const date = Date.parse(raw);
+  if (Number.isFinite(date)) return Math.max(0, date - Date.now());
+  return null;
+}
+
 async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Promise<Response> {
-  let lastErr: unknown;
-  for (let i = 0; i <= retries; i++) {
+  const rateLimitDeadline = Date.now() + RATE_LIMIT_BUDGET_MS;
+  let transient = 0;
+  let rateLimited = 0;
+  for (;;) {
+    let res: Response;
     try {
-      const res = await fetch(url, init);
-      if (res.ok) return res;
-      if ((res.status === 429 || res.status >= 500) && i < retries) {
-        const retryAfter = Number(res.headers.get("retry-after"));
-        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** i);
-        continue;
-      }
-      const body = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status}: ${body.slice(0, 500)}`);
+      res = await fetch(url, init);
     } catch (e) {
-      lastErr = e;
-      if (i < retries) {
-        await sleep(1000 * 2 ** i);
+      if (init.signal?.aborted) throw e;
+      if (transient < retries) {
+        await sleep(1000 * 2 ** transient);
+        transient++;
         continue;
       }
       throw e;
     }
+    if (res.ok) return res;
+    if (res.status === 429 && Date.now() < rateLimitDeadline) {
+      const wait = retryAfterMs(res) ?? Math.min(30_000, 2000 * 2 ** rateLimited);
+      rateLimited++;
+      await sleep(Math.min(wait, Math.max(0, rateLimitDeadline - Date.now())));
+      continue;
+    }
+    if (res.status >= 500 && transient < retries) {
+      await sleep(1000 * 2 ** transient);
+      transient++;
+      continue;
+    }
+    const body = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status}: ${body.slice(0, 500)}`);
   }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
 /* ---------------- OpenAI-compatible ---------------- */
