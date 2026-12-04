@@ -3,6 +3,15 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.14] — 2026-12-05
+
+### Fixed
+- `edit_file` fallback matchers: strips `N\t` line-number gutters copied from `read_file` output, tolerates trailing-whitespace/indentation differences; total misses now return the closest matching region with line numbers
+- `apply_patch` preserves CRLF line endings — patches on Windows files no longer fail on every hunk
+- `read_file`/`list_dir`/`move_file`/`edit_file` suggest similar filenames on bad paths
+- `run_command` appends targeted hints (command not found, not a git repo, permission denied)
+- Tool descriptions steer the model to read files before editing
+
 ## [v0.6.13] — 2026-12-05
 
 ### Added
@@ -150,7 +159,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 - Providers: Anthropic, OpenAI, OpenRouter, Vercel AI Gateway, DeepSeek, Cerebras, Groq, Ollama, custom OpenAI-compatible
 - Sessions with `--continue`/`--resume`; workspace sandbox; streaming output
 
-[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.13...HEAD
+[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.14...HEAD
+[v0.6.14]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.14
 [v0.6.13]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.13
 [v0.6.12]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.12
 [v0.6.11]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.11
