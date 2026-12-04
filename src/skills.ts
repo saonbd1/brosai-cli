@@ -1,6 +1,7 @@
 // Skill management: list/add/remove skills stored as <dir>/SKILL.md.
 // Global skills live in ~/.brosai/skills, project skills in <cwd>/.brosai/skills.
-// Both are auto-loaded into the system prompt by loadContextFiles() in prompt.ts.
+// loadContextFiles() in prompt.ts injects only a name+description index; full
+// bodies load on demand via the load_skill tool in tools/index.ts.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

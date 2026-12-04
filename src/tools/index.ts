@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { BinaryFileError, grepWorkspace, globMatcher, hasRipgrep, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
+import { globalSkillsDir, listSkills, projectSkillsDir } from "../skills.ts";
 
 export interface TodoItem {
   content: string;
@@ -509,6 +510,43 @@ export const TOOLS: ToolDef[] = [
       const done = todos.filter((t) => t.status === "completed").length;
       const active = todos.find((t) => t.status === "in_progress");
       return { ok: true, output: `Todos updated: ${done}/${todos.length} completed${active ? `, active: ${active.content}` : ""}` };
+    },
+  },
+  {
+    name: "load_skill",
+    description: "Load a skill's full instructions on demand. Call with a name from the 'Available skills' list when the task matches, then follow what it says. Optionally pass 'path' to read another file inside the skill dir (e.g. 'references/api.md').",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Skill name from the available skills list" },
+        path: { type: "string", description: "Optional file inside the skill directory" },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+    async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      const name = String(args.name ?? "").toLowerCase().trim();
+      if (!/^[a-z0-9][a-z0-9._-]*$/.test(name) || name === "." || name === "..")
+        return { ok: false, output: `Invalid skill name: ${args.name}` };
+      // project skills shadow global ones with the same name
+      for (const dir of [projectSkillsDir(ctx.cwd), globalSkillsDir()]) {
+        const skillDir = join(dir, name);
+        const file = args.path ? resolve(skillDir, String(args.path)) : join(skillDir, "SKILL.md");
+        if (!isInside(skillDir, file)) return { ok: false, output: "path escapes the skill directory" };
+        if (!existsSync(file)) continue;
+        try {
+          const st = statSync(file);
+          if (!st.isFile()) return { ok: false, output: `${args.path ?? "SKILL.md"} is not a file` };
+          let text = readFileSync(file, "utf8");
+          if (text.includes("\0")) return { ok: false, output: "binary file; not read" };
+          const rel = args.path ? `${name}/${String(args.path).replace(/\\/g, "/")}` : `${name}/SKILL.md`;
+          return { ok: true, output: clip(`--- ${rel} ---\n${text}`) };
+        } catch (e) {
+          return { ok: false, output: `Read failed: ${e instanceof Error ? e.message : String(e)}` };
+        }
+      }
+      const avail = listSkills(ctx.cwd).map((s) => s.name);
+      return { ok: false, output: `Skill not found: ${name}${avail.length ? `. Available: ${avail.join(", ")}` : " (no skills installed)"}` };
     },
   },
   {

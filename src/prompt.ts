@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { brosDir } from "./config.ts";
+import { listSkills } from "./skills.ts";
 
 export const SYSTEM_PROMPT = `You are BrosAi, a personal coding agent running in the user's terminal.
 
@@ -53,27 +54,22 @@ export function loadContextFiles(cwd: string): string {
   const rootFiles = ["AGENTS.md", "CLAUDE.md", ".cursorrules"].map((f) => join(cwd, f));
   for (const p of rootFiles) {
     const t = readSafe(p);
-    if (t) sections.push(`### ${p.replace(cwd + "/", "")}\n${t}`);
+    if (t) sections.push(`### ${relative(cwd, p)}\n${t}`);
   }
 
   const ruleDirs = [join(cwd, ".brosai", "rules"), join(brosDir(), "rules")];
   for (const d of ruleDirs) {
     for (const p of collectMarkdown(d)) {
       const t = readSafe(p);
-      if (t) sections.push(`### rules/${p.split("/").pop()}\n${t}`);
+      if (t) sections.push(`### rules/${basename(p)}\n${t}`);
     }
   }
 
-  const skillDirs = [join(cwd, ".brosai", "skills"), join(brosDir(), "skills")];
-  for (const base of skillDirs) {
-    try {
-      if (!existsSync(base)) continue;
-      for (const entry of readdirSync(base)) {
-        const sk = join(base, entry, "SKILL.md");
-        const t = readSafe(sk);
-        if (t) sections.push(`### skill: ${entry}\n${t}`);
-      }
-    } catch {}
+  // Skills are indexed, not inlined: full SKILL.md bodies load on demand via the load_skill tool.
+  const skills = listSkills(cwd);
+  if (skills.length) {
+    const lines = skills.map((s) => `- ${s.name} (${s.scope}): ${s.description || "no description"}`);
+    sections.push(`### Available skills\nWhen a task matches a skill, call load_skill("<name>") first and follow its instructions.\n${lines.join("\n")}`);
   }
 
   if (!sections.length) return "";
