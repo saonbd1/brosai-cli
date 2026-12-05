@@ -50,6 +50,52 @@ const webSearchCache = new Map<string, { ts: number; output: string }>();
 
 const SEARCH_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36";
 
+const FETCH_HEADERS: Record<string, string> = {
+  "user-agent": SEARCH_UA,
+  accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+  "accept-language": "en-US,en;q=0.9",
+  "upgrade-insecure-requests": "1",
+  "sec-fetch-dest": "document",
+  "sec-fetch-mode": "navigate",
+  "sec-fetch-site": "none",
+  "sec-fetch-user": "?1",
+};
+const FETCH_FALLBACK_STATUSES = new Set([403, 405, 429, 503]);
+
+function looksLikeChallenge(s: string): boolean {
+  return /just a moment|cf-chl|challenge-platform|checking your browser|verify you are human|attention required|cf-error-details/i.test(s.slice(0, 8000));
+}
+
+/** Fallback reader proxy for sites that block direct fetching. */
+async function fetchViaJina(u: URL): Promise<{ text: string; truncated: boolean } | null> {
+  try {
+    const res = await fetch(`https://r.jina.ai/${u.toString()}`, {
+      signal: AbortSignal.timeout(30_000),
+      headers: { "user-agent": SEARCH_UA, accept: "text/plain, text/markdown" },
+    });
+    if (!res.ok) return null;
+    const body = await readBodyCapped(res, 2_000_000);
+    if (/target url returned error|warning: target url returned error/i.test(body.text.slice(0, 2000))) return null;
+    return body.text.trim() ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+function looksLikeHtml(s: string): boolean {
+  return /<\/?(html|body|div|p|a|span|br|table|h[1-6]|script|style|section|article)\b/i.test(s.slice(0, 4000));
+}
+
+function htmlToText(s: string): string {
+  return s
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
+}
+
 function stripHtml(s: string): string {
   return s
     .replace(/<[^>]+>/g, " ")
@@ -475,29 +521,59 @@ export const TOOLS: ToolDef[] = [
       const hit = webFetchCache.get(key);
       if (hit && Date.now() - hit.ts < WEB_FETCH_TTL_MS) return finish(hit.text, hit.truncated);
       try {
-        const res = await fetch(u, { signal: AbortSignal.timeout(20_000), redirect: "follow" });
-        if (!res.ok) return { ok: false, output: `HTTP ${res.status} for ${u}` };
-        const ct = res.headers.get("content-type") ?? "";
-        if (!ct.includes("text") && !ct.includes("json") && !ct.includes("xml") && !ct.includes("html")) {
-          return { ok: false, output: `Unsupported content-type: ${ct} (only text-like content)` };
+        let text = "";
+        let truncated = false;
+        let usedJina = false;
+        const res = await fetch(u, {
+          signal: AbortSignal.timeout(20_000),
+          redirect: "follow",
+          headers: FETCH_HEADERS,
+        });
+        if (res.ok) {
+          const ct = res.headers.get("content-type") ?? "";
+          if (!ct.includes("text") && !ct.includes("json") && !ct.includes("xml") && !ct.includes("html")) {
+            return { ok: false, output: `Unsupported content-type: ${ct} (only text-like content)` };
+          }
+          const body = await readBodyCapped(res, 2_000_000);
+          if (looksLikeChallenge(body.text)) {
+            const j = await fetchViaJina(u);
+            if (j) {
+              text = j.text;
+              truncated = j.truncated;
+              usedJina = true;
+            } else {
+              text = body.text;
+              truncated = body.truncated;
+            }
+          } else {
+            text = ct.includes("html") || looksLikeHtml(body.text) ? htmlToText(body.text) : body.text;
+            truncated = body.truncated;
+          }
+        } else {
+          if (!FETCH_FALLBACK_STATUSES.has(res.status)) {
+            return { ok: false, output: `HTTP ${res.status} for ${u}` };
+          }
+          const j = await fetchViaJina(u);
+          if (!j) return { ok: false, output: `HTTP ${res.status} for ${u}` };
+          text = j.text;
+          truncated = j.truncated;
+          usedJina = true;
         }
-        const body = await readBodyCapped(res, 2_000_000);
-        let text = body.text;
-        if (ct.includes("html") || /<html|<body|<div/i.test(text.slice(0, 2000))) {
-          text = text
-            .replace(/<script[\s\S]*?<\/script>/gi, " ")
-            .replace(/<style[\s\S]*?<\/style>/gi, " ")
-            .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
-            .replace(/<[^>]+>/g, " ")
-            .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-            .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
+        if (looksLikeHtml(text)) text = htmlToText(text);
+        // JS-only pages often strip down to almost nothing — try the reader proxy once.
+        if (!usedJina && text.trim().length < 80) {
+          const j = await fetchViaJina(u);
+          if (j && j.text.trim().length > text.trim().length) {
+            text = j.text;
+            truncated = j.truncated;
+          }
         }
         // Cache the stripped text (pre-clip) so different max_chars reuse it.
         if (text.length <= WEB_FETCH_MAX_CACHE_CHARS) {
           if (webFetchCache.size >= WEB_FETCH_CACHE_MAX) webFetchCache.delete(webFetchCache.keys().next().value!);
-          webFetchCache.set(key, { ts: Date.now(), text, truncated: body.truncated });
+          webFetchCache.set(key, { ts: Date.now(), text, truncated });
         }
-        return finish(text, body.truncated);
+        return finish(text, truncated);
       } catch (e) {
         return { ok: false, output: `Fetch failed: ${e instanceof Error ? e.message : String(e)}` };
       }
