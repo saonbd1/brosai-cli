@@ -60,6 +60,10 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let steps = 0;
   let cancelled = false;
+  // Messages produced by THIS turn, collected separately: mid-turn compaction
+  // splices `messages`, so positional slicing can't be trusted to find them.
+  const newMsgs: ChatMessage[] = [];
+  const pushNew = (m: ChatMessage) => { messages.push(m); newMsgs.push(m); };
 
   while (steps < maxSteps) {
     steps++;
@@ -79,7 +83,8 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     // every model call; compactHistory early-returns cheaply when under budget.
     if (opts.contextWindow && steps > 1) {
       const rest = messages.slice(1);
-      const compacted = await compactHistory(opts.provider, rest, Math.floor(opts.contextWindow * 0.8));
+      // Pass the full window — compactHistory applies its 0.8 budget factor itself.
+      const compacted = await compactHistory(opts.provider, rest, opts.contextWindow);
       if (compacted !== rest) {
         messages.splice(1, messages.length - 1, ...compacted);
         opts.events?.onText?.("\n\n_(context compacted)_\n\n");
@@ -103,7 +108,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     }
     if (opts.signal?.aborted) { cancelled = true; break; }
 
-    messages.push({
+    pushNew({
       role: "assistant",
       content: turnContent || null,
       tool_calls: toolCalls.length
@@ -122,7 +127,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
         cancelled = true;
         for (; i < toolCalls.length; i++) {
           const tc = toolCalls[i];
-          messages.push({ role: "tool", tool_call_id: tc.id, name: tc.name, content: "Cancelled by user before this tool ran" });
+          pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: "Cancelled by user before this tool ran" });
         }
         break;
       }
@@ -137,7 +142,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
         : await Promise.all(batch.map((tc) => runTool(tc.name, tc.arguments, ctx)));
       batch.forEach((tc, k) => {
         opts.events?.onToolEnd?.(tc.name, results[k]);
-        messages.push({ role: "tool", tool_call_id: tc.id, name: tc.name, content: results[k].output });
+        pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: results[k].output });
       });
       i = j;
       if (opts.signal?.aborted) cancelled = true;
@@ -145,6 +150,5 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     if (cancelled) break;
   }
 
-  const newMessages = messages.slice(1 + (opts.history?.length ?? 0) + 1);
-  return { messages: newMessages, steps, usage, cancelled };
+  return { messages: newMsgs, steps, usage, cancelled };
 }

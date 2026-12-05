@@ -46,10 +46,12 @@ export async function compactHistory(
   const budget = Math.floor(maxTokens * 0.8);
   if (!force && estimateTokens(history) <= budget) return history;
 
-  // Keep the last ~10 messages, cut only at a user-message boundary so
-  // tool_call/tool_result pairs are never split.
+  // Keep the last ~10 messages. The split must not land inside a tool group:
+  // a "tool" result is only valid next to its assistant tool_call, so scan back
+  // to the first non-tool message. Any non-tool role (user or assistant) is a
+  // clean boundary — this also lets a first turn (one user message) compact.
   let cut = Math.max(0, history.length - 10);
-  while (cut > 0 && history[cut].role !== "user") cut--;
+  while (cut > 0 && history[cut]?.role === "tool") cut--;
   if (cut === 0) return history; // can't find a safe split
 
   const older = history.slice(0, cut);
