@@ -3,6 +3,11 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.24] — 2026-12-05
+
+### Fixed
+- Provider requests can no longer hang forever: each attempt times out after 120s waiting for response headers, and streams abort after 180s without data — a dead or blackholed endpoint now surfaces an error instead of an endless "thinking" state
+
 ## [v0.6.23] — 2026-12-05
 
 ### Fixed
