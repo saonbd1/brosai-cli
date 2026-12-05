@@ -3,7 +3,7 @@ import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { readConfig, writeConfig } from "./config.ts";
 
-export const VERSION = "0.6.21";
+export const VERSION = "0.6.22";
 const REPO = "saonbd1/brosai-cli";
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
