@@ -32,11 +32,11 @@ export interface AgentOptions {
 export interface AgentResult {
   messages: ChatMessage[];
   steps: number;
-  usage: { input: number; output: number };
+  usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
   cancelled: boolean;
 }
 
-const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch"]);
+const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill"]);
 
 /** True when a call cannot change workspace state and never prompts, so it may run alongside its neighbours. */
 function parallelSafe(tc: { name: string; arguments: string }): boolean {
@@ -56,7 +56,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     { role: "user", content: prompt, images: opts.images?.length ? opts.images : undefined },
   ];
 
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let steps = 0;
   let cancelled = false;
 
@@ -85,7 +85,11 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
       for await (const ev of chatStream(opts.provider, { messages, tools, signal: opts.signal, maxTokens: opts.maxTokens })) {
         if (ev.type === "text") { turnContent += ev.delta; opts.events?.onText?.(ev.delta); }
         else if (ev.type === "tool_call") toolCalls.push({ id: ev.id, name: ev.name, arguments: ev.arguments });
-        else if (ev.type === "usage") { usage.input += ev.input; usage.output += ev.output; opts.events?.onUsage?.(ev.input, ev.output); }
+        else if (ev.type === "usage") {
+          usage.input += ev.input; usage.output += ev.output;
+          usage.cacheRead += ev.cacheRead ?? 0; usage.cacheWrite += ev.cacheWrite ?? 0;
+          opts.events?.onUsage?.(ev.input, ev.output);
+        }
         else if (ev.type === "error") throw new Error(ev.message);
       }
     } catch (e) {

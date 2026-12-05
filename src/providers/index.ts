@@ -9,7 +9,7 @@ export interface ToolSpec {
 export type StreamEvent =
   | { type: "text"; delta: string }
   | { type: "tool_call"; id: string; name: string; arguments: string }
-  | { type: "usage"; input: number; output: number }
+  | { type: "usage"; input: number; output: number; cacheRead?: number; cacheWrite?: number }
   | { type: "done"; finishReason?: string }
   | { type: "error"; message: string };
 
@@ -39,7 +39,7 @@ export interface ChatParams {
 export interface AssistantTurn {
   content: string;
   toolCalls: ToolCall[];
-  usage?: { input: number; output: number };
+  usage?: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
   finishReason?: string;
 }
 
@@ -205,8 +205,31 @@ async function* anthropicStream(provider: ResolvedProvider, params: ChatParams):
     return { role: m.role, content: m.content ?? "" };
   });
 
+  // Prompt caching: mark the last message's tail block so each turn reuses the
+  // previous turn's cached prefix (system+tools+history). Anthropic allows up to
+  // 4 breakpoints; below the model's minimum cacheable size the markers are ignored.
+  const CACHE = { type: "ephemeral" } as const;
+  const lastMsg = messages[messages.length - 1];
+  if (lastMsg) {
+    const c = lastMsg.content;
+    if (typeof c === "string") {
+      if (c) lastMsg.content = [{ type: "text", text: c, cache_control: CACHE }];
+    } else if (Array.isArray(c) && c.length) {
+      const blocks = c.slice();
+      const tail = blocks[blocks.length - 1];
+      if (tail && typeof tail === "object" && !("cache_control" in tail))
+        blocks[blocks.length - 1] = { ...tail, cache_control: CACHE };
+      lastMsg.content = blocks;
+    }
+  }
+
   const tools = params.tools.length
-    ? params.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
+    ? params.tools.map((t, i) => ({
+        name: t.name,
+        description: t.description,
+        input_schema: t.parameters,
+        ...(i === params.tools.length - 1 ? { cache_control: CACHE } : {}),
+      }))
     : undefined;
 
   const res = await fetchWithRetry(url, {
@@ -215,12 +238,12 @@ async function* anthropicStream(provider: ResolvedProvider, params: ChatParams):
       "content-type": "application/json",
       "x-api-key": provider.apiKey,
       "anthropic-version": "2023-06-01",
-      "anthropic-beta": "tools-2024-04-04",
+      "anthropic-beta": "tools-2024-04-04,prompt-caching-2024-07-31",
     },
     body: JSON.stringify({
       model: provider.model,
       max_tokens: params.maxTokens ?? 8192,
-      system: system || undefined,
+      system: system ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : undefined,
       messages,
       tools,
     }),
@@ -269,7 +292,7 @@ async function* anthropicStream(provider: ResolvedProvider, params: ChatParams):
             break;
           case "message_start": {
             const u = ev.message?.usage;
-            if (u) yield { type: "usage", input: u.input_tokens ?? 0, output: 0 };
+            if (u) yield { type: "usage", input: u.input_tokens ?? 0, output: 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 };
             break;
           }
           case "error":
@@ -295,12 +318,17 @@ export function chatStream(provider: ResolvedProvider, params: ChatParams): Asyn
 export async function chatOnce(provider: ResolvedProvider, params: ChatParams): Promise<AssistantTurn> {
   let content = "";
   const toolCalls: ToolCall[] = [];
-  let usage: { input: number; output: number } | undefined;
+  let usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number } | undefined;
   let finishReason: string | undefined;
   for await (const ev of chatStream(provider, params)) {
     if (ev.type === "text") content += ev.delta;
     else if (ev.type === "tool_call") toolCalls.push({ id: ev.id, type: "function", function: { name: ev.name, arguments: ev.arguments } });
-    else if (ev.type === "usage") usage = { input: ev.input, output: ev.output };
+    else if (ev.type === "usage") {
+      usage ??= { input: 0, output: 0 };
+      usage.input += ev.input; usage.output += ev.output;
+      usage.cacheRead = (usage.cacheRead ?? 0) + (ev.cacheRead ?? 0);
+      usage.cacheWrite = (usage.cacheWrite ?? 0) + (ev.cacheWrite ?? 0);
+    }
     else if (ev.type === "done") finishReason = ev.finishReason;
     else if (ev.type === "error") throw new Error(ev.message);
   }

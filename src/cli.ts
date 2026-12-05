@@ -656,7 +656,7 @@ async function runTurn(session: Session, prompt: string, opts: CliOpts, extraIma
           signal: hooks?.signal,
           ctx: { approve: opts.approveFn ?? (opts.yes ? () => true : makeApprover(session.approveState)), todos: session.todos },
         });
-        const cost = estimateCost(session.provider.def.id, session.provider.model, res.usage.input, res.usage.output);
+        const cost = estimateCost(session.provider.def.id, session.provider.model, res.usage.input, res.usage.output, res.usage.cacheRead, res.usage.cacheWrite);
         session.usage.input += res.usage.input;
         session.usage.output += res.usage.output;
         if (cost != null) session.costUsd = (session.costUsd ?? 0) + cost;
@@ -672,7 +672,7 @@ async function runTurn(session: Session, prompt: string, opts: CliOpts, extraIma
   session.history.push({ role: "user", content: prompt, images: images.length ? images : undefined });
   session.history.push(...result.messages);
   session.steps += result.steps;
-  const turnCost = estimateCost(session.provider.def.id, session.provider.model, result.usage.input, result.usage.output);
+  const turnCost = estimateCost(session.provider.def.id, session.provider.model, result.usage.input, result.usage.output, result.usage.cacheRead, result.usage.cacheWrite);
   if (turnCost != null) session.costUsd = (session.costUsd ?? 0) + turnCost;
   recordUsage(result.usage.input, result.usage.output, turnCost);
   session.sessionFile = saveSession({

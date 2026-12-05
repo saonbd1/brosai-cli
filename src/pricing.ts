@@ -30,12 +30,16 @@ const PROVIDER_DEFAULTS: Record<string, Price> = {
   groq: { input: 0.3, output: 0.5 },
 };
 
-/** Returns USD cost for a call, or null when pricing is unknown. */
-export function estimateCost(providerId: string, model: string, inputTokens: number, outputTokens: number): number | null {
+/** Returns USD cost for a call, or null when pricing is unknown.
+ *  cacheRead/cacheWrite are Anthropic prompt-cache tokens: reads bill at ~0.1x,
+ *  writes at ~1.25x the input rate (multipliers only apply to Anthropic, but
+ *  other providers never report them so the math is a no-op there). */
+export function estimateCost(providerId: string, model: string, inputTokens: number, outputTokens: number, cacheReadTokens = 0, cacheWriteTokens = 0): number | null {
   const hit = TABLE.find((t) => t.match.test(model));
   const price = hit?.price ?? PROVIDER_DEFAULTS[providerId];
   if (!price) return null;
-  return (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
+  const effectiveInput = inputTokens + cacheWriteTokens * 1.25 + cacheReadTokens * 0.1;
+  return (effectiveInput * price.input + outputTokens * price.output) / 1_000_000;
 }
 
 export function formatCost(usd: number | null): string {

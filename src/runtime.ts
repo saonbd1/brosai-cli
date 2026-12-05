@@ -95,7 +95,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
           signal: opts.signal,
           ctx: { approve: opts.approve, todos: session.todos },
         });
-        const cost = estimateCost(provider.def.id, provider.model, res.usage.input, res.usage.output);
+        const cost = estimateCost(provider.def.id, provider.model, res.usage.input, res.usage.output, res.usage.cacheRead, res.usage.cacheWrite);
         session.usage.input += res.usage.input;
         session.usage.output += res.usage.output;
         if (cost != null) session.costUsd = (session.costUsd ?? 0) + cost;
@@ -119,7 +119,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
   session.history.push(...result.messages);
   session.steps += result.steps;
 
-  const turnCost = estimateCost(provider.def.id, provider.model, result.usage.input, result.usage.output);
+  const turnCost = estimateCost(provider.def.id, provider.model, result.usage.input, result.usage.output, result.usage.cacheRead, result.usage.cacheWrite);
   if (turnCost != null) session.costUsd = (session.costUsd ?? 0) + turnCost;
   recordUsage(result.usage.input, result.usage.output, turnCost);
 
