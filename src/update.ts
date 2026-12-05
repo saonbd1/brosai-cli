@@ -68,28 +68,58 @@ export function updateTarget(execPath: string = process.execPath): string | null
 
 const fmtSize = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
 
-/** Download with a live progress line on TTY; returns the bytes. */
+const IDLE_TIMEOUT_MS = 60_000;
+const MAX_DOWNLOAD_ATTEMPTS = 4;
+
+/**
+ * Download with a live progress line on TTY; returns the bytes.
+ * Aborts only when the connection stalls (60s without data) — slow but steady
+ * links are fine. On failure, retries with a Range header to resume where it
+ * stopped (GitHub release assets support ranges; servers that ignore Range
+ * get a clean restart).
+ */
 async function downloadWithProgress(url: string): Promise<Buffer> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(300_000) });
-  if (!res.ok || !res.body) throw new Error(`download failed: HTTP ${res.status}`);
-  const total = Number(res.headers.get("content-length")) || 0;
   const tty = Boolean(process.stdout.isTTY);
   const chunks: Uint8Array[] = [];
-  let got = 0, lastDraw = 0;
-  const reader = res.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    got += value.length;
-    if (tty && Date.now() - lastDraw > 250) {
-      lastDraw = Date.now();
-      const pct = total ? ` ${Math.round((got / total) * 100)}%` : "";
-      process.stdout.write(`\r  downloading… ${fmtSize(got)}${total ? ` / ${fmtSize(total)}` : ""}${pct}   `);
+  let got = 0, total = 0, lastDraw = 0;
+  const draw = () => {
+    if (!tty || Date.now() - lastDraw <= 250) return;
+    lastDraw = Date.now();
+    const pct = total ? ` ${Math.round((got / total) * 100)}%` : "";
+    process.stdout.write(`\r  downloading… ${fmtSize(got)}${total ? ` / ${fmtSize(total)}` : ""}${pct}   `);
+  };
+  for (let attempt = 1; ; attempt++) {
+    const ac = new AbortController();
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const bump = () => { if (idle) clearTimeout(idle); idle = setTimeout(() => ac.abort(), IDLE_TIMEOUT_MS); };
+    try {
+      bump();
+      const headers: Record<string, string> = {};
+      if (got > 0) headers.range = `bytes=${got}-`;
+      const res = await fetch(url, { headers, signal: ac.signal });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      if (got > 0 && res.status !== 206) { chunks.length = 0; got = 0; total = 0; }
+      const len = Number(res.headers.get("content-length")) || 0;
+      if (len) total = got + len;
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bump();
+        chunks.push(value);
+        got += value.length;
+        draw();
+      }
+      if (tty) process.stdout.write("\n");
+      return Buffer.concat(chunks);
+    } catch (e) {
+      if (attempt >= MAX_DOWNLOAD_ATTEMPTS) throw e;
+      if (tty) process.stdout.write(`\n  download interrupted (${e instanceof Error ? e.message : String(e)}) — resuming (${attempt}/${MAX_DOWNLOAD_ATTEMPTS - 1})…\n`);
+      await new Promise((r) => setTimeout(r, 2000 * attempt));
+    } finally {
+      if (idle) clearTimeout(idle);
     }
   }
-  if (tty) process.stdout.write("\n");
-  return Buffer.concat(chunks);
 }
 
 /**
