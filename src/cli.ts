@@ -471,15 +471,17 @@ async function telegramCmd(args: string[]): Promise<void> {
     approveState: { all: false, approved: new Set() }, todos: [], mcpDefs: [...mcp.toolDefs, ...tgToolDefs],
   };
   const reconnectMcp = async () => {
-    await mcp.sync(); // only changed servers reconnect; the rest keep running
+    const r = await mcp.sync(); // only changed servers reconnect; the rest keep running
     session.mcpDefs = [...mcp.toolDefs, ...tgToolDefs];
+    return r;
   };
   session.mcpCtl = {
     list: () => Object.entries(listMcpServers()).map(([name, s]) => ({ name, transport: s.url ? "http" : "stdio" })),
     add: async (name, cfg) => {
       try {
         addMcpServer(name, cfg);
-        await reconnectMcp();
+        const syncRes = await reconnectMcp();
+        if (syncRes.errors[name]) return { ok: false, error: syncRes.errors[name] };
         const prefix = `mcp__${name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40)}__`;
         return { ok: true, tools: mcp.toolDefs.filter((d) => d.name.startsWith(prefix)).length };
       } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
@@ -1042,16 +1044,18 @@ async function main(): Promise<void> {
   if (tgDefs.length) session.mcpDefs = [...(session.mcpDefs ?? []), ...tgDefs];
   process.on("exit", () => mcp.close());
   const reconnectMcp = async () => {
-    await mcp.sync(); // only changed servers reconnect; the rest keep running
+    const r = await mcp.sync(); // only changed servers reconnect; the rest keep running
     session.mcpDefs = [...mcp.toolDefs, ...tgDefs];
     console.error(C.dim(`mcp: synced ${mcp.servers.join(", ") || "(none)"} (${mcp.toolDefs.length} tools)`));
+    return r;
   };
   session.mcpCtl = {
     list: () => Object.entries(listMcpServers()).map(([name, s]) => ({ name, transport: s.url ? "http" : "stdio" })),
     add: async (name, cfg) => {
       try {
         addMcpServer(name, cfg);
-        await reconnectMcp();
+        const syncRes = await reconnectMcp();
+        if (syncRes.errors[name]) return { ok: false, error: syncRes.errors[name] };
         const prefix = `mcp__${name.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40)}__`;
         return { ok: true, tools: mcp.toolDefs.filter((d) => d.name.startsWith(prefix)).length };
       } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }

@@ -268,7 +268,7 @@ export interface McpBridge {
    * Reconcile connections with the on-disk config: connect new/changed servers,
    * drop removed ones. Only touched servers reconnect — the rest keep running.
    */
-  sync: () => Promise<{ added: string[]; removed: string[] }>;
+  sync: () => Promise<{ added: string[]; removed: string[]; errors: Record<string, string> }>;
 }
 
 /** Connect to all configured MCP servers (in parallel) and return bridged tool definitions. */
@@ -365,6 +365,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
         }
       }
       // Connect added or reconfigured servers.
+      const errors: Record<string, string> = {};
       for (const name of Object.keys(cfg)) {
         if (clients.has(name)) continue;
         try {
@@ -373,11 +374,13 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
           defsByServer.set(name, r.defs);
           added.push(name);
         } catch (e) {
-          warn(failMsg(name, e));
+          const msg = failMsg(name, e);
+          warn(msg);
+          errors[name] = msg;
         }
       }
       lastCfg = cfg;
-      return { added, removed };
+      return { added, removed, errors };
     },
   };
 }
