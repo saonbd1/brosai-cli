@@ -3,6 +3,11 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.20] — 2026-12-05
+
+### Changed
+- `brosai update` is now self-applying on Windows: downloads with a live progress line (version, size, target), then a detached helper waits for brosai to exit, swaps the binary (retrying ~90s if another instance holds it), and relaunches the new shell in the same directory — args after `update` are forwarded. Linux replaces atomically and respawns detached. Outcome logged to `<exe>.update.log`
+
 ## [v0.6.19] — 2026-12-05
 
 ### Added
