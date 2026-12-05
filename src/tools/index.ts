@@ -46,6 +46,92 @@ const WEB_FETCH_TTL_MS = 5 * 60_000;
 const WEB_FETCH_CACHE_MAX = 100;
 const WEB_FETCH_MAX_CACHE_CHARS = 200_000;
 const webFetchCache = new Map<string, { ts: number; text: string; truncated: boolean }>();
+const webSearchCache = new Map<string, { ts: number; output: string }>();
+
+const SEARCH_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36";
+
+function stripHtml(s: string): string {
+  return s
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"").replace(/&apos;/g, String.fromCharCode(39))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+interface SearchHit { title: string; url: string; snippet: string }
+
+function unwrapDdg(url: string): string {
+  let u = url.replace(/&amp;/g, "&");
+  if (u.startsWith("//")) u = `https:${u}`;
+  const uddg = u.match(/[?&]uddg=([^&]+)/);
+  if (uddg) { try { u = decodeURIComponent(uddg[1]); } catch {} }
+  return u;
+}
+
+function formatHits(hits: SearchHit[]): string {
+  return hits.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join("\n\n");
+}
+
+/** Primary: POST to the classic HTML endpoint — clean markup, direct URLs. */
+async function ddgHtmlSearch(q: string, max: number): Promise<SearchHit[] | null> {
+  const res = await fetch("https://html.duckduckgo.com/html/", {
+    method: "POST",
+    signal: AbortSignal.timeout(20_000),
+    headers: { "user-agent": SEARCH_UA, "content-type": "application/x-www-form-urlencoded", "accept-language": "en-US,en;q=0.9" },
+    body: `q=${encodeURIComponent(q)}`,
+  });
+  if (!res.ok) return null;
+  const html = await res.text();
+  if (/anomaly|captcha|challenge/i.test(html.slice(0, 4000))) return null;
+  const hits: SearchHit[] = [];
+  const re = /<a\b[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) && hits.length < max) {
+    const tail = html.slice(m.index + m[0].length, m.index + m[0].length + 3000);
+    const sm = tail.match(/<[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/);
+    hits.push({ title: stripHtml(m[2]), url: unwrapDdg(m[1]), snippet: sm ? stripHtml(sm[1]) : "" });
+  }
+  return hits.length ? hits : null;
+}
+
+/** Fallback: lite endpoint (GET), table-based markup. */
+async function ddgLiteSearch(q: string, max: number): Promise<SearchHit[] | null> {
+  const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, {
+    signal: AbortSignal.timeout(20_000),
+    headers: { "user-agent": SEARCH_UA, "accept-language": "en-US,en;q=0.9" },
+  });
+  if (!res.ok) return null;
+  const html = await res.text();
+  if (/anomaly|captcha|challenge/i.test(html.slice(0, 4000))) return null;
+  const hits: SearchHit[] = [];
+  const anchorRe = /<a\b[^>]*>[\s\S]*?<\/a>/g;
+  let am: RegExpExecArray | null;
+  while ((am = anchorRe.exec(html)) && hits.length < max) {
+    const whole = am[0];
+    const openTag = whole.slice(0, whole.indexOf(">") + 1);
+    if (!openTag.includes("result-link")) continue;
+    const href = openTag.match(/href="([^"]+)"/)?.[1] ?? openTag.match(/href='([^']+)'/)?.[1];
+    if (!href) continue;
+    const title = stripHtml(whole.replace(/^<a\b[^>]*>/, "").replace(/<\/a>$/, ""));
+    const tail = html.slice(am.index + whole.length, am.index + whole.length + 2500);
+    const sm = tail.match(/<td[^>]*result-snippet[^>]*>([\s\S]*?)<\/td>/);
+    hits.push({ title, url: unwrapDdg(href), snippet: sm ? stripHtml(sm[1]) : "" });
+  }
+  return hits.length ? hits : null;
+}
+
+async function webSearch(q: string, max: number): Promise<ToolResult> {
+  try {
+    const hits = (await ddgHtmlSearch(q, max)) ?? (await ddgLiteSearch(q, max));
+    if (!hits) return { ok: false, output: "No results — DuckDuckGo returned nothing parseable; try rephrasing the query" };
+    return { ok: true, output: clip(formatHits(hits)) };
+  } catch (e) {
+    return { ok: false, output: `Search failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
+}
 
 function clip(s: string): string {
   if (s.length <= MAX_OUTPUT) return s;
@@ -433,48 +519,15 @@ export const TOOLS: ToolDef[] = [
       const q = String(args.query ?? "").trim();
       if (!q) return { ok: false, output: "web_search requires a query" };
       const max = Math.min(Math.max(1, Number(args.max_results) || 8), 20);
-      const strip = (s: string) => s
-        .replace(/<[^>]+>/g, " ")
-        .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-        .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-        .replace(/&nbsp;/g, " ")
-        .replace(/&amp;/g, "&")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, "\"")
-        .replace(/&apos;/g, String.fromCharCode(39))
-        .replace(/\s+/g, " ")
-        .trim();
-      try {
-        const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, {
-          signal: AbortSignal.timeout(20_000),
-          headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36", "accept-language": "en-US,en;q=0.9" },
-        });
-        if (!res.ok) return { ok: false, output: `Search failed: HTTP ${res.status}` };
-        const html = await res.text();
-        const results: { title: string; url: string; snippet: string }[] = [];
-        const anchorRe = /<a\b[^>]*>[\s\S]*?<\/a>/g;
-        let am: RegExpExecArray | null;
-        while ((am = anchorRe.exec(html)) && results.length < max) {
-          const whole = am[0];
-          const openTag = whole.slice(0, whole.indexOf(">") + 1);
-          if (!openTag.includes("result-link")) continue;
-          const href = openTag.match(/href="([^"]+)"/)?.[1] ?? openTag.match(/href='([^']+)'/)?.[1];
-          if (!href) continue;
-          let url = href.replace(/&amp;/g, "&");
-          if (url.startsWith("//")) url = `https:${url}`;
-          const uddg = url.match(/[?&]uddg=([^&]+)/);
-          if (uddg) { try { url = decodeURIComponent(uddg[1]); } catch {} }
-          const title = strip(whole.replace(/^<a\b[^>]*>/, "").replace(/<\/a>$/, ""));
-          const tail = html.slice(am.index + whole.length, am.index + whole.length + 2500);
-          const sm = tail.match(/<td[^>]*result-snippet[^>]*>([\s\S]*?)<\/td>/);
-          results.push({ title, url, snippet: sm ? strip(sm[1]) : "" });
-        }
-        if (!results.length) return { ok: false, output: "No results parsed — try rephrasing the query" };
-        return { ok: true, output: clip(results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join("\n\n")) };
-      } catch (e) {
-        return { ok: false, output: `Search failed: ${e instanceof Error ? e.message : String(e)}` };
+      const cacheKey = `${q}${max}`;
+      const hit = webSearchCache.get(cacheKey);
+      if (hit && Date.now() - hit.ts < WEB_FETCH_TTL_MS) return { ok: true, output: hit.output };
+      const out = await webSearch(q, max);
+      if (out.ok) {
+        if (webSearchCache.size >= WEB_FETCH_CACHE_MAX) webSearchCache.delete(webSearchCache.keys().next().value!);
+        webSearchCache.set(cacheKey, { ts: Date.now(), output: out.output });
       }
+      return out;
     },
   },
   {
