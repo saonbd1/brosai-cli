@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ResolvedProvider } from "../secrets.ts";
 
 export interface ToolSpec {
@@ -119,6 +120,11 @@ async function* openaiCompatStream(provider: ResolvedProvider, params: ChatParam
       stream: true,
       stream_options: { include_usage: true },
       max_tokens: params.maxTokens,
+      // OpenAI routes prefix-cache lookups by key; a stable per-conversation key
+      // keeps hits high. Harmless no-op semantics elsewhere, so only OpenAI gets it.
+      ...(provider.def.id === "openai"
+        ? { prompt_cache_key: "brosai-" + createHash("sha256").update(params.messages[0]?.content ?? "").digest("hex").slice(0, 16) }
+        : {}),
     }),
     signal: params.signal,
   });

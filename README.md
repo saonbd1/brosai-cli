@@ -168,7 +168,7 @@ The dashboard's **Skills** tab (right panel) offers the same thing with a file p
 - **`read_file`** streams only the requested lines (2000 per call, then a "continue with offset=N" hint), rejects binary files, and truncates absurdly long lines.
 - **`run_command`** closes stdin, kills the whole process group on timeout or Ctrl+C, keeps the head and tail of huge output, and no longer waits on leftover background processes. The login-shell `PATH` is resolved once per session instead of spawning a login shell per command. Set `BROSAI_LOGIN_SHELL=1` to restore the old per-command login shell (needed if you rely on other variables from your shell profile).
 - **`web_fetch`** reads at most 2 MB of a page.
-- **Anthropic prompt caching** — `cache_control` breakpoints on system prompt, tools, and the last message mean each agent step reuses the previous step's cached prefix (~90% cheaper, faster TTFT on long tasks). Cache read/write tokens are tracked and priced correctly in `/cost`.
+- **Prompt caching** — Anthropic gets explicit `cache_control` breakpoints (system, tools, last message) so each step reuses the previous cached prefix; OpenAI gets a stable `prompt_cache_key`; OpenRouter/DeepSeek cache automatically. Cache tokens are priced correctly in `/cost`. (Cerebras/Groq have no prompt caching — token-frugal tool outputs are the lever there.)
 - Env: `BROSAI_NO_RG=1` disables the ripgrep path.
 
 ## Usage
