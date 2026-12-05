@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { chmodSync, renameSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { readConfig, writeConfig } from "./config.ts";
 
 export const VERSION = "0.6.19";
@@ -63,6 +66,73 @@ export function updateTarget(execPath: string = process.execPath): string | null
   return execPath;
 }
 
+const fmtSize = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+
+/** Download with a live progress line on TTY; returns the bytes. */
+async function downloadWithProgress(url: string): Promise<Buffer> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(300_000) });
+  if (!res.ok || !res.body) throw new Error(`download failed: HTTP ${res.status}`);
+  const total = Number(res.headers.get("content-length")) || 0;
+  const tty = Boolean(process.stdout.isTTY);
+  const chunks: Uint8Array[] = [];
+  let got = 0, lastDraw = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    if (tty && Date.now() - lastDraw > 250) {
+      lastDraw = Date.now();
+      const pct = total ? ` ${Math.round((got / total) * 100)}%` : "";
+      process.stdout.write(`\r  downloading… ${fmtSize(got)}${total ? ` / ${fmtSize(total)}` : ""}${pct}   `);
+    }
+  }
+  if (tty) process.stdout.write("\n");
+  return Buffer.concat(chunks);
+}
+
+/**
+ * Windows can't overwrite a running exe. Download to <exe>.new, then spawn a
+ * detached helper that waits for this process to exit and swaps the files —
+ * retrying for ~90s in case another brosai instance still holds the exe.
+ */
+function scheduleWindowsSwap(target: string, tag: string): void {
+  const cmdPath = `${target}.update.cmd`;
+  const script = [
+    "@echo off",
+    "setlocal",
+    `set "TARGET=${target}"`,
+    `set "NEW=%TARGET%.new"`,
+    `set "LOG=%TARGET%.update.log"`,
+    `echo %DATE% %TIME% updater started for brosai v${tag} >> "%LOG%"`,
+    ":waitpid",
+    `tasklist /FI "PID eq ${process.pid}" /NH 2>nul | find "${process.pid}" >nul`,
+    "if errorlevel 1 goto waitdone",
+    "timeout /t 1 /nobreak >nul",
+    "goto waitpid",
+    ":waitdone",
+    "set TRY=0",
+    ":retry",
+    'move /y "%NEW%" "%TARGET%" >>"%LOG%" 2>&1',
+    "if not errorlevel 1 goto ok",
+    "set /a TRY+=1",
+    "if %TRY% GEQ 90 goto fail",
+    "timeout /t 1 /nobreak >nul",
+    "goto retry",
+    ":ok",
+    `echo %DATE% %TIME% updated to v${tag} >> "%LOG%"`,
+    'del "%~f0" >nul 2>&1',
+    "exit /b 0",
+    ":fail",
+    'echo %DATE% %TIME% FAILED - target still in use; rename "%NEW%" manually >> "%LOG%"',
+    'del "%~f0" >nul 2>&1',
+    "",
+  ].join("\r\n");
+  writeFileSync(cmdPath, script);
+  spawn("cmd.exe", ["/c", cmdPath], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+}
+
 /** Download and install the latest release binary over the running executable. */
 export async function selfUpdate(): Promise<string> {
   if (!updateTarget()) return "running from source — update with: git pull (or reinstall the release binary)";
@@ -72,18 +142,17 @@ export async function selfUpdate(): Promise<string> {
   if (cmpVer(tag, VERSION) <= 0) return `already up to date (v${VERSION})`;
   const asset = process.platform === "win32" ? "brosai.exe" : "brosai-linux";
   const url = `https://github.com/${REPO}/releases/download/v${tag}/${asset}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(300_000) });
-  if (!res.ok || !res.body) throw new Error(`download failed: HTTP ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  const { writeFileSync, chmodSync, renameSync, existsSync } = await import("node:fs");
-  const { resolve } = await import("node:path");
   // argv[1] inside a bun-compiled binary is the virtual /$bunfs/root path — execPath is the real exe.
   const target = resolve(updateTarget()!);
+  console.log(`updating brosai v${VERSION} -> v${tag}`);
+  console.log(`  downloading ${asset} from github releases`);
+  const buf = await downloadWithProgress(url);
+  console.log(`  downloaded ${fmtSize(buf.length)} — installing to ${target}`);
   if (process.platform === "win32") {
-    // Can't overwrite a running exe; write sibling and tell user to swap.
     const tmp = target + ".new";
     writeFileSync(tmp, buf);
-    return `downloaded v${tag} to ${tmp} — close brosai and rename it to brosai.exe`;
+    scheduleWindowsSwap(target, tag);
+    return `v${tag} ready — brosai will now close so the update can be applied. Run brosai again to start the new version.`;
   }
   const tmp = target + ".new";
   writeFileSync(tmp, buf, { mode: 0o755 });
@@ -92,5 +161,5 @@ export async function selfUpdate(): Promise<string> {
   catch {
     writeFileSync(target, buf, { mode: 0o755 });
   }
-  return `updated to v${tag}`;
+  return `updated to v${tag} — restart brosai to use it`;
 }
