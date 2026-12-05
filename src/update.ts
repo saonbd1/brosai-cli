@@ -97,14 +97,18 @@ async function downloadWithProgress(url: string): Promise<Buffer> {
  * detached helper that waits for this process to exit and swaps the files —
  * retrying for ~90s in case another brosai instance still holds the exe.
  */
-function scheduleWindowsSwap(target: string, tag: string): void {
+function scheduleWindowsSwap(target: string, tag: string, relaunch: { args: string[]; cwd: string }): void {
   const cmdPath = `${target}.update.cmd`;
+  // Args after "update" (usually none) are forwarded to the relaunched shell.
+  const argStr = relaunch.args.map((a) => `"${a.replace(/"/g, "")}"`).join(" ");
   const script = [
     "@echo off",
     "setlocal",
     `set "TARGET=${target}"`,
     `set "NEW=%TARGET%.new"`,
     `set "LOG=%TARGET%.update.log"`,
+    `set "CWD=${relaunch.cwd}"`,
+    `set "ARGS=${argStr}"`,
     `echo %DATE% %TIME% updater started for brosai v${tag} >> "%LOG%"`,
     ":waitpid",
     `tasklist /FI "PID eq ${process.pid}" /NH 2>nul | find "${process.pid}" >nul`,
@@ -122,6 +126,7 @@ function scheduleWindowsSwap(target: string, tag: string): void {
     "goto retry",
     ":ok",
     `echo %DATE% %TIME% updated to v${tag} >> "%LOG%"`,
+    'start "" /D "%CWD%" "%TARGET%" %ARGS%',
     'del "%~f0" >nul 2>&1',
     "exit /b 0",
     ":fail",
@@ -148,11 +153,13 @@ export async function selfUpdate(): Promise<string> {
   console.log(`  downloading ${asset} from github releases`);
   const buf = await downloadWithProgress(url);
   console.log(`  downloaded ${fmtSize(buf.length)} — installing to ${target}`);
+  // Args that followed `brosai update` are forwarded to the relaunched shell.
+  const relaunch = { args: process.argv[2] === "update" ? process.argv.slice(3) : [], cwd: process.cwd() };
   if (process.platform === "win32") {
     const tmp = target + ".new";
     writeFileSync(tmp, buf);
-    scheduleWindowsSwap(target, tag);
-    return `v${tag} ready — brosai will now close so the update can be applied. Run brosai again to start the new version.`;
+    scheduleWindowsSwap(target, tag, relaunch);
+    return `v${tag} ready — brosai will now close, apply the update, and restart`;
   }
   const tmp = target + ".new";
   writeFileSync(tmp, buf, { mode: 0o755 });
@@ -161,5 +168,6 @@ export async function selfUpdate(): Promise<string> {
   catch {
     writeFileSync(target, buf, { mode: 0o755 });
   }
-  return `updated to v${tag} — restart brosai to use it`;
+  try { spawn(target, relaunch.args, { detached: true, stdio: "inherit", cwd: relaunch.cwd }).unref(); } catch {}
+  return `updated to v${tag} — restarting brosai…`;
 }
