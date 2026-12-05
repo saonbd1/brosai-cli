@@ -3,6 +3,11 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.23] — 2026-12-05
+
+### Fixed
+- `brosai update` download no longer dies on slow connections: the 5-minute total cap is replaced by a 60s stall timeout, with up to 4 resume attempts using HTTP Range — the ~110 MB binary now survives links under ~400 KB/s
+
 ## [v0.6.22] — 2026-12-05
 
 ### Fixed
