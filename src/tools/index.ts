@@ -433,26 +433,42 @@ export const TOOLS: ToolDef[] = [
       const q = String(args.query ?? "").trim();
       if (!q) return { ok: false, output: "web_search requires a query" };
       const max = Math.min(Math.max(1, Number(args.max_results) || 8), 20);
-      const strip = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").trim();
+      const strip = (s: string) => s
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+        .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+        .replace(/&nbsp;/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, "\"")
+        .replace(/&apos;/g, String.fromCharCode(39))
+        .replace(/\s+/g, " ")
+        .trim();
       try {
-        const res = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(q)}&count=${max}&setlang=en-us&cc=us&mkt=en-US`, {
+        const res = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(q)}`, {
           signal: AbortSignal.timeout(20_000),
-          headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36", "accept-language": "en-US,en;q=0.9" },
+          headers: { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36", "accept-language": "en-US,en;q=0.9" },
         });
         if (!res.ok) return { ok: false, output: `Search failed: HTTP ${res.status}` };
         const html = await res.text();
         const results: { title: string; url: string; snippet: string }[] = [];
-        const blockRe = /<li class="b_algo"[\s\S]*?<\/li>/g;
-        let bm: RegExpExecArray | null;
-        while ((bm = blockRe.exec(html)) && results.length < max) {
-          const block = bm[0];
-          const am = block.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/);
-          if (!am) continue;
-          let url = am[1].replace(/&amp;/g, "&");
-          const um = url.match(/[?&]u=a1([^&]+)/);
-          if (um) { try { url = Buffer.from(um[1], "base64").toString("utf8"); } catch {} }
-          const pm = block.match(/<p[^>]*>([\s\S]*?)<\/p>/);
-          results.push({ title: strip(am[2]), url, snippet: pm ? strip(pm[1]) : "" });
+        const anchorRe = /<a\b[^>]*>[\s\S]*?<\/a>/g;
+        let am: RegExpExecArray | null;
+        while ((am = anchorRe.exec(html)) && results.length < max) {
+          const whole = am[0];
+          const openTag = whole.slice(0, whole.indexOf(">") + 1);
+          if (!openTag.includes("result-link")) continue;
+          const href = openTag.match(/href="([^"]+)"/)?.[1] ?? openTag.match(/href='([^']+)'/)?.[1];
+          if (!href) continue;
+          let url = href.replace(/&amp;/g, "&");
+          if (url.startsWith("//")) url = `https:${url}`;
+          const uddg = url.match(/[?&]uddg=([^&]+)/);
+          if (uddg) { try { url = decodeURIComponent(uddg[1]); } catch {} }
+          const title = strip(whole.replace(/^<a\b[^>]*>/, "").replace(/<\/a>$/, ""));
+          const tail = html.slice(am.index + whole.length, am.index + whole.length + 2500);
+          const sm = tail.match(/<td[^>]*result-snippet[^>]*>([\s\S]*?)<\/td>/);
+          results.push({ title, url, snippet: sm ? strip(sm[1]) : "" });
         }
         if (!results.length) return { ok: false, output: "No results parsed — try rephrasing the query" };
         return { ok: true, output: clip(results.map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${r.snippet}`).join("\n\n")) };

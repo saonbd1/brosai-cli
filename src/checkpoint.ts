@@ -1,7 +1,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { brosDir } from "./config.ts";
 
 export interface Checkpoint {
@@ -95,10 +95,10 @@ function ensureRepo(cwd: string): string | null {
     // Default excludes on top of the workspace's own .gitignore files
     const excludeDir = join(gitdir, "info");
     mkdirSync(excludeDir, { recursive: true });
-    writeFileSync(
-      join(excludeDir, "exclude"),
-      ["node_modules/", ".git/", "dist/", "build/", ".next/", "target/", "*.tmp-*"].join("\n") + "\n",
-    );
+    const excludes = ["node_modules/", ".git/", "dist/", "build/", ".next/", "target/", "*.tmp-*"];
+    const stateRel = relative(cwd, brosDir()).split(sep).join("/");
+    if (stateRel && !stateRel.startsWith("..") && !isAbsolute(stateRel)) excludes.push(`${stateRel}/`);
+    writeFileSync(join(excludeDir, "exclude"), excludes.join("\n") + "\n");
   }
   return gitdir;
 }
