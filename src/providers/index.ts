@@ -55,6 +55,10 @@ const sleep = (ms: number, signal?: AbortSignal | null) =>
 // Cerebras-style TPM quotas refill continuously, so a per-minute window needs
 // up to ~60s to recover — far longer than the 5xx backoff below.
 const RATE_LIMIT_BUDGET_MS = 120_000;
+// A provider that accepts the connection but never sends headers would hang
+// fetch() forever — cap each attempt. Streams get a separate stall timeout.
+const HEADERS_TIMEOUT_MS = 120_000;
+const STREAM_STALL_MS = 180_000;
 
 function retryAfterMs(res: Response): number | null {
   const raw = res.headers.get("retry-after");
@@ -72,8 +76,16 @@ async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Prom
   let rateLimited = 0;
   for (;;) {
     let res: Response;
+    // Per-attempt timeout chained to the caller's signal: retries and
+    // rate-limit sleeps are unaffected, but a blackholed endpoint fails.
+    const ac = new AbortController();
+    const onUserAbort = () => ac.abort(init.signal?.reason);
+    if (init.signal?.aborted) ac.abort(init.signal.reason);
+    else init.signal?.addEventListener("abort", onUserAbort, { once: true });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ac.abort(); }, HEADERS_TIMEOUT_MS);
     try {
-      res = await fetch(url, init);
+      res = await fetch(url, { ...init, signal: ac.signal });
     } catch (e) {
       if (init.signal?.aborted) throw e;
       if (transient < retries) {
@@ -81,7 +93,10 @@ async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Prom
         transient++;
         continue;
       }
-      throw e;
+      throw timedOut ? new Error(`provider did not respond within ${HEADERS_TIMEOUT_MS / 1000}s`) : e;
+    } finally {
+      clearTimeout(timer);
+      init.signal?.removeEventListener("abort", onUserAbort);
     }
     if (res.ok) return res;
     if (res.status === 429 && Date.now() < rateLimitDeadline) {
@@ -98,6 +113,32 @@ async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Prom
     const body = await res.text().catch(() => "");
     throw new Error(`HTTP ${res.status}: ${body.slice(0, 500)}`);
   }
+}
+
+/**
+ * reader.read() that rejects if no chunk arrives within STREAM_STALL_MS
+ * (or the caller aborts). Prevents a silently-dead stream from hanging a turn.
+ */
+function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>, signal?: AbortSignal) {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error("aborted"));
+  return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+    const cleanup = () => { clearTimeout(t); signal?.removeEventListener("abort", onAbort); };
+    const t = setTimeout(() => {
+      cleanup();
+      void reader.cancel().catch(() => {});
+      reject(new Error(`provider stream stalled — no data for ${STREAM_STALL_MS / 1000}s`));
+    }, STREAM_STALL_MS);
+    const onAbort = () => {
+      cleanup();
+      void reader.cancel().catch(() => {});
+      reject(signal!.reason ?? new Error("aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    reader.read().then(
+      (v) => { cleanup(); resolve(v); },
+      (e) => { cleanup(); reject(e); },
+    );
+  });
 }
 
 /* ---------------- OpenAI-compatible ---------------- */
@@ -143,7 +184,7 @@ async function* openaiCompatStream(provider: ResolvedProvider, params: ChatParam
 
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readChunk(reader, params.signal);
       if (done) break;
       buf += decoder.decode(value, { stream: true });
       let idx: number;
@@ -270,7 +311,7 @@ async function* anthropicStream(provider: ResolvedProvider, params: ChatParams):
 
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readChunk(reader, params.signal);
       if (done) break;
       buf += decoder.decode(value, { stream: true });
       let idx: number;
