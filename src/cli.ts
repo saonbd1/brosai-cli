@@ -574,6 +574,7 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
       onUsage: (i: number, o: number) => {
         console.log(JSON.stringify({ type: "usage", input: i, output: o }));
       },
+      onStatus: (s: string) => console.log(JSON.stringify({ type: "status", text: s })),
     };
   }
   const md = new MarkdownRenderer();
@@ -589,6 +590,7 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
       console.log(C.dim(`  |- ${result.ok ? "ok" : "failed"}`));
     },
     onUsage: () => {},
+    onStatus: (s: string) => process.stdout.write(C.dim(`\n· ${s} ·\n`)),
     flush: () => { if (!raw) process.stdout.write(md.flush()); },
   };
 }
@@ -1245,6 +1247,7 @@ async function main(): Promise<void> {
               onUsage: (i, o) => {
                 emit("usage", { input: i, output: o });
               },
+              onStatus: (s) => emit("status", { text: s }),
             }
           : undefined;
         try {

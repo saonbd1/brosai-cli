@@ -8,6 +8,8 @@ export interface AgentEvents {
   onToolStart?: (name: string, args: string) => void;
   onToolEnd?: (name: string, result: ToolResult) => void;
   onUsage?: (input: number, output: number) => void;
+  /** Phase updates for UIs: "step N", "compacting context", etc. */
+  onStatus?: (text: string) => void;
 }
 
 export interface AgentOptions {
@@ -86,6 +88,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     if (opts.contextWindow && steps > 1) {
       const rest = messages.slice(1);
       // Pass the full window — compactHistory applies its 0.8 budget factor itself.
+      opts.events?.onStatus?.("compacting context");
       const compacted = await compactHistory(opts.compactProvider ?? opts.provider, rest, opts.contextWindow, false, opts.provider);
       if (compacted !== rest) {
         messages.splice(1, messages.length - 1, ...compacted);
@@ -93,6 +96,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
       }
     }
 
+    opts.events?.onStatus?.(`step ${steps}`);
     try {
       for await (const ev of chatStream(opts.provider, { messages, tools, signal: opts.signal, maxTokens: opts.maxTokens })) {
         if (ev.type === "text") { turnContent += ev.delta; opts.events?.onText?.(ev.delta); }
