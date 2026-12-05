@@ -162,7 +162,7 @@ The dashboard's **Skills** tab (right panel) offers the same thing with a file p
 
 ## Tool performance notes
 
-- **Parallel reads:** when the model emits several read-only calls together (`read_file`, `glob`, `grep`, `list_dir`, `web_fetch`, read-only `spawn_agent`), they run concurrently. Anything that can change state still runs in order.
+- **Parallel reads:** when the model emits several read-only calls together (`read_file`, `glob`, `grep`, `list_dir`, `web_fetch`, `web_search`, `load_skill`, read-only `spawn_agent`), they run concurrently — up to 5 at a time, results kept in call order. Anything that can change state still runs in order.
 - **`grep`** uses [ripgrep](https://github.com/BurntSushi/ripgrep) if `rg` is on your PATH (much faster on big repos); otherwise a built-in engine that skips binaries and gitignored files. Regex syntax `rg` rejects (e.g. lookahead) falls back automatically. Options: `ignore_case`, `context`, `files_only`.
 - **`glob` / `grep`** list files with `git ls-files` (respects `.gitignore`, includes dotfiles) and fall back to a plain walk outside git repos. A pattern without `/` (e.g. `*.ts`) matches file names at any depth.
 - **`read_file`** streams only the requested lines (2000 per call, then a "continue with offset=N" hint), rejects binary files, and truncates absurdly long lines.

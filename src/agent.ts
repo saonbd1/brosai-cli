@@ -36,7 +36,8 @@ export interface AgentResult {
   cancelled: boolean;
 }
 
-const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill"]);
+const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill", "web_search"]);
+const MAX_PARALLEL = 5;
 
 /** True when a call cannot change workspace state and never prompts, so it may run alongside its neighbours. */
 function parallelSafe(tc: { name: string; arguments: string }): boolean {
@@ -122,7 +123,9 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
         break;
       }
       let j = i + 1;
-      if (parallelSafe(toolCalls[i])) while (j < toolCalls.length && parallelSafe(toolCalls[j])) j++;
+      // Consecutive read-only calls run concurrently, capped at MAX_PARALLEL per
+      // batch; state-changing calls break the batch and run strictly in order.
+      if (parallelSafe(toolCalls[i])) while (j < toolCalls.length && j - i < MAX_PARALLEL && parallelSafe(toolCalls[j])) j++;
       const batch = toolCalls.slice(i, j);
       for (const tc of batch) opts.events?.onToolStart?.(tc.name, tc.arguments);
       const results = batch.length === 1
