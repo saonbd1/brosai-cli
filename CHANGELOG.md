@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.16] — 2026-12-05
+
+### Added
+- Anthropic prompt caching: `cache_control` breakpoints on system prompt, tools, and last message — each agent step reuses the previous cached prefix (~90% cheaper input, faster TTFT). Cache read/write tokens tracked and priced in `/cost` (reads ~0.1×, writes ~1.25× input rate)
+- OpenAI `prompt_cache_key` for better prefix-cache routing
+- `load_skill` added to parallel-safe read-only tools
+
 ## [v0.6.15] — 2026-12-05
 
 ### Added
@@ -167,7 +174,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 - Providers: Anthropic, OpenAI, OpenRouter, Vercel AI Gateway, DeepSeek, Cerebras, Groq, Ollama, custom OpenAI-compatible
 - Sessions with `--continue`/`--resume`; workspace sandbox; streaming output
 
-[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.15...HEAD
+[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.16...HEAD
+[v0.6.16]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.16
 [v0.6.15]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.15
 [v0.6.14]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.14
 [v0.6.13]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.13
