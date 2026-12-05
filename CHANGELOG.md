@@ -3,6 +3,12 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.19] — 2026-12-05
+
+### Added
+- Extended per-run logs: every agent turn appends JSONL to `~/.brosai/logs/<session>.log.jsonl` — prompt, status updates, each tool call with args and ok/fail result, approval decisions, token usage, compaction, sub-agents, and the final reply (test: `test/infra.test.ts`)
+- Live agent status: `AgentEvents.onStatus` reports each step and compaction; the web dashboard shows a pulsing status chip (`step N`, `compacting context`, `running <tool>`) and the "Thinking…" bubble becomes "(working…)" once tools start; the REPL prints dim step markers and JSON mode emits `status` events
+
 ## [v0.6.18] — 2026-12-05
 
 ### Added
