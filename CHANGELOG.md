@@ -3,6 +3,26 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.18] — 2026-12-05
+
+### Added
+- MCP servers connect in parallel at startup (`Promise.allSettled`) — startup ≈ slowest server, one failure doesn't block the rest; bridged tools stay in config order so the prompt prefix survives MCP changes
+- `mcp_add`/`mcp_remove` now hot-sync only the changed server's connection instead of reconnecting everything
+- Optional `fastModel` per provider (`providers.<id>.settings.fastModel` or `BROSAI_FAST_MODEL`) used for compaction summaries and read-only sub-agents, with fallback to the main model; cost uses the model actually used
+- `web_fetch` caches stripped page text for 5 minutes (≤200 KB entries, 100 max)
+- Workspace file lists (`glob`/`grep`/`list_dir`) cached for 60s, invalidated by writes, edits, patches, moves, commands, and MCP calls
+- Dashboard approvals stream over SSE (`/api/approvals/stream`) instead of 1s polling
+- Session files saved as compact JSON with a `sessions-index.json` for fast listing
+
+### Fixed
+- Mid-turn compaction now works on a long first turn (split allowed at any non-tool boundary), no longer loses messages appended after a mid-turn splice, and the 0.8 context budget factor is applied once instead of twice (test: `test/compact-history.test.ts`)
+- `fetchWithRetry` backoff waits (including the up-to-2min rate-limit wait) now stop when the abort signal fires
+
+### Changed
+- `cli.ts` turn logic unified into `runRuntimeTurn` — REPL, web, and Telegram share one implementation
+- `SYSTEM_PROMPT` hints the model to batch independent reads/searches in one reply
+- Usage accounting centralized in the runtime (event handlers no longer double-count tokens)
+
 ## [v0.6.17] — 2026-12-05
 
 ### Added
