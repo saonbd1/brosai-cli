@@ -3,6 +3,18 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.21] — 2026-12-05
+
+### Added
+- `web_fetch` browser-like headers (UA, `sec-fetch-*`, accept headers) to reduce bot-blocking
+- `web_fetch` reader-proxy fallback: on 403/405/429/503, Cloudflare challenge pages, and suspiciously-thin content it retries via `r.jina.ai`, returning clean markdown text
+- `web_fetch` HTML→text extraction shared for direct and proxied responses; 5-minute result cache retained
+- `web_search` results cached for 5 minutes
+
+### Changed
+- `web_search` uses DuckDuckGo as the primary provider (replacing the unreliable Bing HTML scraper): POSTs to `html.duckduckgo.com/html/` for clean result blocks and direct URLs, falls back to the `lite.duckduckgo.com` parser, and detects anomaly/captcha pages
+- Checkpoint shadow-repos now exclude the BrosAI state dir when it lives inside the workspace — prevents recursive self-tracking and disk blowups
+
 ## [v0.6.20] — 2026-12-05
 
 ### Changed
