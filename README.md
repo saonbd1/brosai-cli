@@ -7,7 +7,7 @@ Personal CLI coding agent. Give it a task in plain English — it reads, writes,
 - **Agent loop** — tool calling until task completion (read/write/edit/run/glob/grep)
 - **Providers** — Anthropic (with prompt caching), OpenAI, OpenRouter, Vercel AI Gateway, DeepSeek, Cerebras, Groq, Ollama/local, custom OpenAI-compatible
 - **Streaming output** — tokens and tool calls render live in the terminal
-- **Sessions** — auto-saved history; `--continue` / `--resume` / `brosai sessions`
+- **Sessions** — auto-saved history; `--continue` / `--resume` / `brosai sessions`. Every turn also writes an extended JSONL run log to `~/.brosai/logs/` — prompt, status updates, every tool call + result (with ok/fail), approvals, token usage, and the final reply
 - **Safety** — workspace path sandbox, command approval prompts (`-y` to auto-approve), `0600` config files
 - **Telegram** — chat with the agent from your phone, approve commands with buttons, and let the agent message you when it finishes
 - **Web dashboard** — `brosai web` serves a localhost UI with live SSE streaming, tool cards, approvals, sessions, images, diff/undo, provider/mode/MCP controls, and a skills manager

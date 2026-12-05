@@ -75,12 +75,14 @@ check("failure doesn't block: alpha+beta connected, gamma warned", mcp.servers.i
 check("tool order stable = config order", mcp.toolDefs.map((d) => d.name).join(",") === "mcp__alpha__ping,mcp__beta__ping", mcp.toolDefs.map((d) => d.name).join(","));
 
 // Incremental sync: drop beta, add delta — alpha must not reconnect.
+const alphaStartsBefore = existsSync(startLog)
+  ? (await import("node:fs")).readFileSync(startLog, "utf8").split("\n").filter((l) => l.startsWith("alpha ")).length
+  : 0;
 writeCfg({ alpha: srv(800, "alpha"), delta: srv(0, "delta") });
-const t1 = Date.now();
 const syncRes = await mcp.sync();
-const syncElapsed = Date.now() - t1;
-check("sync: removed beta, added delta", syncRes.removed.includes("beta") && syncRes.added.includes("delta"), JSON.stringify(syncRes));
-check("sync: only delta connected (fast, <800ms)", syncElapsed < 800, `${syncElapsed}ms`);
+check("sync: removed beta, added delta", syncRes.removed.includes("beta") && syncRes.added.includes("delta") && !syncRes.added.includes("alpha"), JSON.stringify(syncRes));
+const alphaStartsAfter = (await import("node:fs")).readFileSync(startLog, "utf8").split("\n").filter((l) => l.startsWith("alpha ")).length;
+check("sync: untouched server did not reconnect", alphaStartsAfter === alphaStartsBefore, `alpha starts ${alphaStartsBefore}->${alphaStartsAfter}`);
 check("sync: tool order follows config (alpha before delta)", mcp.toolDefs.map((d) => d.name).join(",") === "mcp__alpha__ping,mcp__delta__ping", mcp.toolDefs.map((d) => d.name).join(","));
 mcp.close();
 
@@ -158,6 +160,64 @@ check("file list: cached (b.txt not yet visible)", l1.includes("a.txt") && !l2.i
 invalidateFileListCache();
 const l3 = await listWorkspaceFiles(flDir, flDir);
 check("file list: invalidate picks up b.txt", l3.includes("b.txt"));
+
+/* ---------------- run log ---------------- */
+
+// One agent turn through runRuntimeTurn should produce a JSONL log with the
+// prompt, tool calls/results, usage, and reply.
+const { runRuntimeTurn } = await import("../src/runtime.ts");
+const { readFileSync: rf, readdirSync: rd } = await import("node:fs");
+const { join: j2 } = await import("node:path");
+const { homedir: hd } = await import("node:os");
+
+let agentHits = 0;
+const logSrv = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => (body += d));
+  req.on("end", () => {
+    agentHits++;
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    if (agentHits === 1) {
+      res.end(sse([
+        JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "read_file", arguments: '{"path":"x"}' } }] }, finish_reason: "tool_calls" }] }),
+        JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
+      ]));
+    } else {
+      res.end(sse([
+        JSON.stringify({ choices: [{ delta: { content: "all done" }, finish_reason: "stop" }] }),
+        JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
+      ]));
+    }
+  });
+});
+await new Promise((r) => logSrv.listen(0, r));
+const logPort = (logSrv.address() as any).port;
+const logProv: any = {
+  apiKey: "t", baseUrl: `http://localhost:${logPort}/v1`, model: "log-test",
+  def: { id: "custom", name: "mock", api: "openai-compat", apiKeyEnv: [], models: [] },
+};
+const logDir = j2(process.env.BROS_DIR ?? j2(hd(), ".brosai"), "logs");
+const { existsSync: ex2 } = await import("node:fs");
+const before = new Set(ex2(logDir) ? rd(logDir).filter((f) => f.endsWith(".jsonl")) : []);
+const sess: any = {
+  provider: logProv, cwd: wsDir, mode: "act", history: [],
+  usage: { input: 0, output: 0 }, costUsd: null, steps: 0,
+  approveState: { all: false, approved: new Set() }, todos: [],
+};
+await runRuntimeTurn(sess, "log me", { approve: () => true, maxSteps: 5, noCheckpoint: true });
+logSrv.close();
+const newLogs = rd(logDir).filter((f) => f.endsWith(".jsonl") && !before.has(f));
+check("run log: a new .jsonl was written", newLogs.length === 1, newLogs.join(","));
+if (newLogs.length) {
+  const lines = rf(j2(logDir, newLogs[0]), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const types = lines.map((l) => l.type);
+  check("run log: has run/tool_call/tool_result/usage/reply records",
+    ["run", "tool_call", "tool_result", "usage", "reply"].every((t) => types.includes(t)), types.join(","));
+  const tc = lines.find((l) => l.type === "tool_call");
+  check("run log: tool_call has name+args", tc?.name === "read_file" && tc?.args?.includes("x"));
+  const tr = lines.find((l) => l.type === "tool_result");
+  check("run log: tool_result has ok flag", typeof tr?.ok === "boolean");
+}
 
 console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll infra checks passed.");
 process.exit(failures ? 1 : 0);

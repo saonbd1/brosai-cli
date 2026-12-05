@@ -8,6 +8,8 @@ import { estimateCost } from "./pricing.ts";
 import { compactHistory } from "./compact.ts";
 import { saveSession } from "./session.ts";
 import { createCheckpoint } from "./checkpoint.ts";
+import { createRunLogger, teeEvents, logsDir } from "./runlog.ts";
+import { join } from "node:path";
 import type { ChatMessage } from "./providers/index.ts";
 
 export const PLAN_PROMPT = `${SYSTEM_PROMPT}
@@ -38,6 +40,8 @@ export interface SessionState {
   todos: TodoItem[];
   mcpDefs?: ToolDef[];
   mcpCtl?: ToolContext["mcp"];
+  /** JSONL run-log file for this session (created on first turn). */
+  logFile?: string;
 }
 
 export interface TurnOptions {
@@ -60,10 +64,29 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     await createCheckpoint(session.cwd, prompt);
   }
   const side = sideProvider(provider);
+  // Extended run log: ~/.brosai/logs/<session>.log.jsonl — prompt, statuses,
+  // every tool call + result, approvals, usage, final reply.
+  const log = createRunLogger({
+    file: session.logFile ?? (session.sessionFile ? join(logsDir(), session.sessionFile.replace(/\.json$/i, ".log.jsonl")) : undefined),
+    session: session.sessionFile ?? null,
+    provider: provider.def.id,
+    model: provider.model,
+    cwd: session.cwd,
+    prompt,
+  });
+  session.logFile = log.file;
+  const approve = async (cmd: string) => {
+    const ok = await opts.approve(cmd);
+    log.record("approval", { cmd: cmd.slice(0, 500), ok: Boolean(ok) });
+    return ok;
+  };
   if (session.mode !== "plan" && session.history.length > 6) {
     const before = session.history.length;
     session.history = await compactHistory(side, session.history, contextWindow, false, provider);
-    if (session.history.length !== before) opts.onCompacted?.(before, session.history.length);
+    if (session.history.length !== before) {
+      log.record("compaction", { before, after: session.history.length });
+      opts.onCompacted?.(before, session.history.length);
+    }
   }
 
   const basePrompt = session.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT;
@@ -75,7 +98,9 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
     : [...TOOLS, ...MCP_MANAGE_TOOLS, ...(session.mcpDefs ?? [])];
 
-  const result = await runAgent(prompt, {
+  let result;
+  try {
+    result = await runAgent(prompt, {
     provider,
     cwd: session.cwd,
     history: session.history,
@@ -86,7 +111,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     compactProvider: side,
     signal: opts.signal,
     ctx: {
-      approve: opts.approve,
+      approve,
       todos: session.todos,
       mcp: session.mcpCtl,
       subagent: async (sp: string, readOnly: boolean) => {
@@ -115,6 +140,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
         const cost = estimateCost(used.def.id, used.model, res.usage.input, res.usage.output, res.usage.cacheRead, res.usage.cacheWrite);
         session.usage.input += res.usage.input;
         session.usage.output += res.usage.output;
+        log.record("subagent", { readOnly, model: used.model, input: res.usage.input, output: res.usage.output });
         if (cost != null) session.costUsd = (session.costUsd ?? 0) + cost;
         recordUsage(res.usage.input, res.usage.output, cost);
         const last = res.messages.at(-1);
@@ -122,15 +148,21 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
       },
     },
     events: {
-      ...opts.events,
+      ...teeEvents(opts.events, log),
       onUsage: (i, o) => {
         session.usage.input += i;
         session.usage.output += o;
         opts.events?.onUsage?.(i, o);
+        log.events.onUsage?.(i, o);
       },
     },
     images: opts.images?.length ? opts.images : undefined,
-  });
+    });
+  } catch (e) {
+    log.record("error", { message: e instanceof Error ? e.message : String(e) });
+    log.close();
+    throw e;
+  }
 
   session.history.push({ role: "user", content: prompt, images: opts.images?.length ? opts.images : undefined });
   session.history.push(...result.messages);
@@ -147,9 +179,13 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     cwd: session.cwd,
     history: session.history,
   });
+  log.record("turn", { steps: result.steps, cancelled: result.cancelled, usage: result.usage });
 
   const last = result.messages.at(-1);
-  return last?.role === "assistant" ? (last.content ?? "") : "";
+  const reply = last?.role === "assistant" ? (last.content ?? "") : "";
+  log.record("reply", { text: reply.slice(0, 8_000) });
+  log.close();
+  return reply;
 }
 
 export async function fetchModelList(baseUrl: string): Promise<string[]> {
