@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.17] — 2026-12-05
+
+### Added
+- `web_search` and `load_skill` run in the parallel read-only batch; parallel calls capped at 5 per batch, results kept in call order (test: `test/parallel-tools.test.ts`)
+
+### Changed
+- Tool-output pruning is now batched: fires only when estimated tokens pass ~60% of the context window, then stubs all eligible outputs (>15 messages back) in one pass — history stays byte-identical below the threshold so prompt caches keep hitting (test: `test/compact-prune.test.ts`)
+
 ## [v0.6.16] — 2026-12-05
 
 ### Added
@@ -174,7 +182,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 - Providers: Anthropic, OpenAI, OpenRouter, Vercel AI Gateway, DeepSeek, Cerebras, Groq, Ollama, custom OpenAI-compatible
 - Sessions with `--continue`/`--resume`; workspace sandbox; streaming output
 
-[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.16...HEAD
+[Unreleased]: https://github.com/saonbd1/brosai-cli/compare/v0.6.17...HEAD
+[v0.6.17]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.17
 [v0.6.16]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.16
 [v0.6.15]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.15
 [v0.6.14]: https://github.com/saonbd1/brosai-cli/releases/tag/v0.6.14
