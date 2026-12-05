@@ -3,6 +3,11 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.22] — 2026-12-05
+
+### Fixed
+- `mcp_add` now reports real failures: `sync()` returns per-server connect errors and a server that exits at startup (e.g. missing env vars) returns `ok:false` with the stderr reason instead of a misleading "connected — 0 tools" success that led the model to hallucinate tool calls
+
 ## [v0.6.21] — 2026-12-05
 
 ### Added
