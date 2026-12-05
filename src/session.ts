@@ -19,6 +19,39 @@ export function sessionDir(): string {
   return d;
 }
 
+// Listing metadata kept out of the session files themselves, so `brosai sessions`
+// doesn't have to parse every (potentially multi-MB) history JSON.
+interface SessionIndexEntry {
+  file: string;
+  updatedAt: string;
+  provider: string;
+  model: string;
+  cwd: string;
+  turns: number;
+}
+
+function indexPath(): string {
+  return join(brosDir(), "sessions-index.json");
+}
+
+function readIndex(): Record<string, SessionIndexEntry> {
+  try {
+    const d = JSON.parse(readFileSync(indexPath(), "utf8"));
+    return d && typeof d === "object" ? d : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeIndex(idx: Record<string, SessionIndexEntry>): void {
+  try {
+    const p = indexPath();
+    const tmp = `${p}.tmp-${process.pid}`;
+    writeFileSync(tmp, JSON.stringify(idx), { mode: 0o600 });
+    renameSync(tmp, p);
+  } catch {}
+}
+
 function sessionFile(name: string): string {
   return join(sessionDir(), name.endsWith(".json") ? name : `${name}.json`);
 }
@@ -40,9 +73,12 @@ export function saveSession(s: Omit<SavedSession, "version" | "createdAt" | "upd
   const data: SavedSession = { version: 1, createdAt, updatedAt: now, provider: s.provider, model: s.model, cwd: s.cwd, history: s.history };
   const p = sessionFile(file);
   const tmp = `${p}.tmp-${process.pid}`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 }); // compact JSON — history can be large
   try { chmodSync(tmp, 0o600); } catch {}
   renameSync(tmp, p);
+  const idx = readIndex();
+  idx[file] = { file, updatedAt: now, provider: s.provider, model: s.model, cwd: s.cwd, turns: s.history.length };
+  writeIndex(idx);
   return file;
 }
 
@@ -67,18 +103,28 @@ export function loadSession(file?: string): SavedSession | null {
 
 export function listSessions(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number }[] {
   try {
-    return readdirSync(sessionDir())
-      .filter((f) => f.endsWith(".json"))
+    const dir = sessionDir();
+    const idx = readIndex();
+    const indexed = Object.values(idx)
+      .filter((e) => e.file.endsWith(".json") && existsSync(join(dir, e.file)))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 50);
+    // Index covers sessions saved since it was introduced; fall back to a full
+    // scan when it's missing entries (e.g. sessions written by older versions).
+    const onDisk = new Set(readdirSync(dir).filter((f) => f.endsWith(".json")));
+    const missing = [...onDisk].filter((f) => !idx[f]);
+    if (!missing.length) return indexed;
+    const scanned = missing
       .sort()
       .reverse()
-      .slice(0, 50)
       .map((f) => {
         try {
-          const d = JSON.parse(readFileSync(join(sessionDir(), f), "utf8"));
+          const d = JSON.parse(readFileSync(join(dir, f), "utf8"));
           return { file: f, updatedAt: d.updatedAt ?? "", provider: d.provider ?? "", model: d.model ?? "", cwd: d.cwd ?? "", turns: d.history?.length ?? 0 };
         } catch { return null; }
       })
-      .filter(Boolean) as any;
+      .filter(Boolean) as SessionIndexEntry[];
+    return [...indexed, ...scanned].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 50);
   } catch {
     return [];
   }

@@ -77,6 +77,8 @@ export CEREBRAS_API_KEY=csk-...     # or ANTHROPIC_API_KEY, OPENROUTER_API_KEY, 
 brosai -p cerebras "your task"
 ```
 
+**Fast model for side work** — set `providers.<id>.settings.fastModel` in `config.json` (or `BROSAI_FAST_MODEL`) to a cheaper model used for compaction summaries and read-only sub-agents; the main model is used if unset or if the fast call fails. Useful on providers with a small cheap tier (e.g. Cerebras `gpt-oss-120b` → `llama3.1-8b`).
+
 Env overrides: `BROS_DIR`, `BROS_CONFIG_PATH`, `BROSAI_PROVIDER`, `BROSAI_MODEL`, `BROSAI_API_KEY`.
 
 ### Ollama / local models (no API key)
@@ -168,7 +170,9 @@ The dashboard's **Skills** tab (right panel) offers the same thing with a file p
 - **`read_file`** streams only the requested lines (2000 per call, then a "continue with offset=N" hint), rejects binary files, and truncates absurdly long lines.
 - **`run_command`** closes stdin, kills the whole process group on timeout or Ctrl+C, keeps the head and tail of huge output, and no longer waits on leftover background processes. The login-shell `PATH` is resolved once per session instead of spawning a login shell per command. Set `BROSAI_LOGIN_SHELL=1` to restore the old per-command login shell (needed if you rely on other variables from your shell profile).
 - **Context management** — old tool outputs are stubbed in a single batch once history passes ~60% of the context window (last 15 messages always kept verbatim), so the prompt prefix stays byte-identical — and prompt caches keep hitting — below the threshold. Full compaction kicks in near the window limit.
-- **`web_fetch`** reads at most 2 MB of a page.
+- **`web_fetch`** reads at most 2 MB of a page and caches results for 5 minutes (stripped text ≤200 KB, 100 entries max), so repeat fetches of the same URL are free.
+- **File lists** (`glob`, `grep`, `list_dir` recursive walks) are cached for 60s and invalidated after any write/edit/patch/move, shell command, or MCP tool call.
+- **MCP** servers connect in parallel at startup (≈ the slowest server; one failure doesn't block the rest), and `mcp_add`/`mcp_remove` hot-sync only the changed server's connection. Bridged tools stay in config order so the prompt prefix — and its cache — survives MCP changes.
 - **Prompt caching** — Anthropic gets explicit `cache_control` breakpoints (system, tools, last message) so each step reuses the previous cached prefix; OpenAI gets a stable `prompt_cache_key`; OpenRouter/DeepSeek cache automatically. Cache tokens are priced correctly in `/cost`. (Cerebras/Groq have no prompt caching — token-frugal tool outputs are the lever there.)
 - Env: `BROSAI_NO_RG=1` disables the ripgrep path.
 

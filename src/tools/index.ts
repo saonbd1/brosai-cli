@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { BinaryFileError, grepWorkspace, globMatcher, hasRipgrep, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
+import { BinaryFileError, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
 import { globalSkillsDir, listSkills, projectSkillsDir } from "../skills.ts";
 
 export interface TodoItem {
@@ -39,6 +39,13 @@ export interface ToolResult {
 }
 
 const MAX_OUTPUT = 15_000;
+
+// web_fetch cache: repeat fetches of the same URL within 5 minutes are served
+// from memory. Only stripped text up to WEB_FETCH_MAX_CACHE_CHARS is kept.
+const WEB_FETCH_TTL_MS = 5 * 60_000;
+const WEB_FETCH_CACHE_MAX = 100;
+const WEB_FETCH_MAX_CACHE_CHARS = 200_000;
+const webFetchCache = new Map<string, { ts: number; text: string; truncated: boolean }>();
 
 function clip(s: string): string {
   if (s.length <= MAX_OUTPUT) return s;
@@ -210,6 +217,7 @@ export const TOOLS: ToolDef[] = [
       const p = safePath(ctx, args.path);
       mkdirSync(dirname(p), { recursive: true });
       writeAtomic(p, args.content);
+      invalidateFileListCache();
       return { ok: true, output: `Wrote ${relative(ctx.cwd, p)} (${args.content.length} bytes)` };
     },
   },
@@ -240,6 +248,7 @@ export const TOOLS: ToolDef[] = [
       if ("ambiguous" in hit) return { ok: false, output: `old_string appears ${hit.ambiguous} times; provide more context` };
       // slice-splice: no regex/replacement-pattern semantics at all
       writeAtomic(p, content.slice(0, hit.start) + newS + content.slice(hit.start + hit.len));
+      invalidateFileListCache();
       return { ok: true, output: `Edited ${relative(ctx.cwd, p)}` };
     },
   },
@@ -259,6 +268,7 @@ export const TOOLS: ToolDef[] = [
       if (ctx.approve && !(await ctx.approve(args.command))) return { ok: false, output: "Command denied by user" };
       const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
       const r = await runShell(String(args.command), ctx.cwd, timeout, ctx.signal);
+      invalidateFileListCache(); // commands can create/delete/rename files
       const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : ""].filter(Boolean).join("\n");
       const hint = r.code !== 0 && !r.timedOut && !r.cancelled ? commandHint(r) : "";
       return {
@@ -350,6 +360,7 @@ export const TOOLS: ToolDef[] = [
       if (existsSync(dst)) return { ok: false, output: `Destination exists: ${args.to}` };
       mkdirSync(dirname(dst), { recursive: true });
       renameSync(src, dst);
+      invalidateFileListCache();
       return { ok: true, output: `Moved ${relative(ctx.cwd, src)} -> ${relative(ctx.cwd, dst)}` };
     },
   },
@@ -369,6 +380,14 @@ export const TOOLS: ToolDef[] = [
       let u: URL;
       try { u = new URL(args.url); } catch { return { ok: false, output: `Bad URL: ${args.url}` }; }
       if (u.protocol !== "http:" && u.protocol !== "https:") return { ok: false, output: "Only http/https URLs allowed" };
+      const finish = (text: string, truncated: boolean): ToolResult => {
+        const max = Math.min(args.max_chars ?? MAX_OUTPUT, 100_000);
+        const note = truncated ? "\n…[page larger than 2 MB; only the beginning was read]" : "";
+        return { ok: true, output: clip(text.length > max ? text.slice(0, max) + `\n…[truncated ${text.length - max} chars]` : text + note) };
+      };
+      const key = u.toString();
+      const hit = webFetchCache.get(key);
+      if (hit && Date.now() - hit.ts < WEB_FETCH_TTL_MS) return finish(hit.text, hit.truncated);
       try {
         const res = await fetch(u, { signal: AbortSignal.timeout(20_000), redirect: "follow" });
         if (!res.ok) return { ok: false, output: `HTTP ${res.status} for ${u}` };
@@ -387,9 +406,12 @@ export const TOOLS: ToolDef[] = [
             .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
             .replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
         }
-        const max = Math.min(args.max_chars ?? MAX_OUTPUT, 100_000);
-        const note = body.truncated ? "\n…[page larger than 2 MB; only the beginning was read]" : "";
-        return { ok: true, output: clip(text.length > max ? text.slice(0, max) + `\n…[truncated ${text.length - max} chars]` : text + note) };
+        // Cache the stripped text (pre-clip) so different max_chars reuse it.
+        if (text.length <= WEB_FETCH_MAX_CACHE_CHARS) {
+          if (webFetchCache.size >= WEB_FETCH_CACHE_MAX) webFetchCache.delete(webFetchCache.keys().next().value!);
+          webFetchCache.set(key, { ts: Date.now(), text, truncated: body.truncated });
+        }
+        return finish(text, body.truncated);
       } catch (e) {
         return { ok: false, output: `Fetch failed: ${e instanceof Error ? e.message : String(e)}` };
       }
@@ -451,6 +473,7 @@ export const TOOLS: ToolDef[] = [
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       try {
         const r = applyPatch(String(args.patch ?? ""), ctx);
+        invalidateFileListCache();
         return { ok: r.errors.length === 0, output: [...r.applied, ...r.errors].join("\n") || "Patch applied (no changes)" };
       } catch (e) {
         return { ok: false, output: `Patch failed: ${e instanceof Error ? e.message : String(e)}` };

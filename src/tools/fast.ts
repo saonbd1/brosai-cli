@@ -44,12 +44,27 @@ async function walkFiles(base: string, maxFiles: number): Promise<string[]> {
   return out;
 }
 
+// Workspace file lists change rarely relative to how often glob/list_dir ask for
+// them, so cache briefly. Mutating tools (write/edit/patch/move/run_command/MCP)
+// call invalidateFileListCache(); the TTL is a safety net for out-of-band edits.
+const FILE_LIST_TTL_MS = 60_000;
+const fileListCache = new Map<string, { ts: number; files: string[] }>();
+
+export function invalidateFileListCache(): void {
+  fileListCache.clear();
+}
+
 /** Files under `base`, as paths relative to `cwd` (posix separators), sorted. Includes dotfiles. */
 export async function listWorkspaceFiles(cwd: string, base: string, maxFiles = 300_000): Promise<string[]> {
+  const key = `${cwd}${base}${maxFiles}`;
+  const hit = fileListCache.get(key);
+  if (hit && Date.now() - hit.ts < FILE_LIST_TTL_MS) return hit.files;
   const rel = (await gitFiles(base)) ?? (await walkFiles(base, maxFiles));
   const prefix = posix(relative(cwd, base));
   const out = prefix ? rel.map((f) => `${prefix}/${f}`) : rel;
   out.sort();
+  if (fileListCache.size >= 32) fileListCache.delete(fileListCache.keys().next().value!);
+  fileListCache.set(key, { ts: Date.now(), files: out });
   return out;
 }
 

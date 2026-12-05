@@ -3,22 +3,22 @@ import { createInterface } from "node:readline";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { readFileSync, statSync } from "node:fs";
-import { runAgent, type AgentEvents } from "./agent.ts";
+import type { AgentEvents } from "./agent.ts";
 import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
-import { TOOLS, MCP_MANAGE_TOOLS, type TodoItem, type ToolDef, type ToolContext } from "./tools/index.ts";
+import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer } from "./mcp.ts";
 import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
-import { readConfig, saveProviderSettings, setLastUsedProvider, recordUsage, lifetimeUsage } from "./config.ts";
-import { estimateCost, formatCost } from "./pricing.ts";
+import { readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage } from "./config.ts";
+import { formatCost } from "./pricing.ts";
 import { VERSION, pendingUpdate } from "./update.ts";
 import type { WebApproval } from "./web.ts";
 import { compactHistory, estimateTokens } from "./compact.ts";
 import { MarkdownRenderer } from "./markdown.ts";
 import { saveSession, loadSession, listSessions } from "./session.ts";
-import { createCheckpoint, undoCheckpoint, listCheckpoints, workspaceDiff } from "./checkpoint.ts";
+import { undoCheckpoint, listCheckpoints, workspaceDiff } from "./checkpoint.ts";
 import { isAllowlisted, isReadOnlyCommand, addAllowedCommand, removeAllowedCommand, allowedCommands } from "./allow.ts";
 import type { ChatMessage } from "./providers/index.ts";
-import type { SessionState } from "./runtime.ts";
+import { runRuntimeTurn, sideProvider, PLAN_PROMPT, type SessionState } from "./runtime.ts";
 import { telegramToolDefs, runTelegramBot, pairChat, saveTelegramConfig, clearTelegramConfig, telegramSettings, verifyToken, sendText } from "./telegram.ts";
 import { listSkills, getSkill, saveSkill, removeSkill, readSkillFile, projectSkillsDir, globalSkillsDir } from "./skills.ts";
 
@@ -471,8 +471,7 @@ async function telegramCmd(args: string[]): Promise<void> {
     approveState: { all: false, approved: new Set() }, todos: [], mcpDefs: [...mcp.toolDefs, ...tgToolDefs],
   };
   const reconnectMcp = async () => {
-    mcp.close();
-    mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));
+    await mcp.sync(); // only changed servers reconnect; the rest keep running
     session.mcpDefs = [...mcp.toolDefs, ...tgToolDefs];
   };
   session.mcpCtl = {
@@ -546,6 +545,8 @@ function makeApprover(state: { all: boolean; approved: Set<string> }) {
 
 interface Session {
   provider: ResolvedProvider;
+  cwd: string;
+  mode: "act" | "plan";
   history: ChatMessage[];
   usage: { input: number; output: number };
   costUsd: number | null;
@@ -571,7 +572,6 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
         console.log(JSON.stringify({ type: "tool_end", name, ok: result.ok, output: result.output.slice(0, 2000) }));
       },
       onUsage: (i: number, o: number) => {
-        session.usage.input += i; session.usage.output += o;
         console.log(JSON.stringify({ type: "usage", input: i, output: o }));
       },
     };
@@ -588,22 +588,10 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
     onToolEnd: (name: string, result: any) => {
       console.log(C.dim(`  |- ${result.ok ? "ok" : "failed"}`));
     },
-    onUsage: (i: number, o: number) => {
-      session.usage.input += i; session.usage.output += o;
-    },
+    onUsage: () => {},
     flush: () => { if (!raw) process.stdout.write(md.flush()); },
   };
 }
-
-const PLAN_PROMPT = `${SYSTEM_PROMPT}
-
-PLAN MODE: You are in plan mode. You may ONLY use read-only tools (read_file, glob, grep, list_dir, web_fetch, load_skill, todo_write) — no writes, edits, or commands. Investigate the codebase, then output a concrete step-by-step implementation plan. Do NOT make any changes. End your reply with the plan clearly formatted.`;
-
-const SUBAGENT_ACT_PROMPT = `${SYSTEM_PROMPT}\n\nYou are a sub-agent spawned by a parent agent. Complete the delegated task autonomously and report back concisely: what you did, key findings, files changed, and anything the parent must know. You cannot spawn further sub-agents.`;
-
-const SUBAGENT_EXPLORE_PROMPT = `You are a read-only exploration sub-agent. Investigate the workspace using read_file, glob, grep, and list_dir only — make NO changes. Report concise findings: relevant files, how things work, and answers to the delegated question.`;
-
-const READONLY_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "todo_write", "load_skill"]);
 
 /** Compaction threshold input. Conservative defaults per model family; override with --context-window / BROSAI_CONTEXT_WINDOW. */
 function guessContextWindow(providerId: string, model: string): number {
@@ -616,74 +604,22 @@ function guessContextWindow(providerId: string, model: string): number {
 
 async function runTurn(session: Session, prompt: string, opts: CliOpts, extraImages: string[] = [], hooks?: { events?: AgentEvents; signal?: AbortSignal }): Promise<string> {
   const images = [...(opts.images ?? []), ...extraImages];
-  if (!opts.noCheckpoint && opts.mode !== "plan") await createCheckpoint(opts.cwd, prompt);
-  if (opts.mode !== "plan" && session.history.length > 6) {
-    const before = session.history.length;
-    session.history = await compactHistory(session.provider, session.history, opts.contextWindow);
-    if (session.history.length !== before && !opts.json) console.log(C.dim(`(context compacted: ${before} -> ${session.history.length} messages)`));
-  }
-  const basePrompt = opts.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT;
-  const todoContext = session.todos.length
-    ? `\n\nCurrent task list (use todo_write to update):\n${session.todos.map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? ">" : " "}] ${t.content}`).join("\n")}`
-    : "";
-  const allDefs = () => opts.mode === "plan"
-    ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
-    : [...TOOLS, ...MCP_MANAGE_TOOLS, ...(session.mcpDefs ?? [])];
   const events = hooks?.events ?? makeEvents(session, opts.json, opts.raw);
-  const result = await runAgent(prompt, {
-    provider: session.provider,
-    cwd: opts.cwd,
-    history: session.history,
-    systemPrompt: basePrompt + todoContext + loadContextFiles(opts.cwd),
-    toolDefs: allDefs,
+  // Keep session cwd/mode in sync — /mode and cwd changes mutate opts, not session.
+  session.cwd = opts.cwd;
+  session.mode = opts.mode;
+  const reply = await runRuntimeTurn(session, prompt, {
     maxSteps: opts.maxSteps,
     contextWindow: opts.contextWindow,
+    noCheckpoint: opts.noCheckpoint,
+    images,
     signal: hooks?.signal,
-    ctx: {
-      approve: opts.approveFn ?? (opts.yes ? () => true : makeApprover(session.approveState)),
-      todos: session.todos,
-      mcp: session.mcpCtl,
-      subagent: async (sp: string, readOnly: boolean) => {
-        const childDefs = readOnly
-          ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
-          : TOOLS.filter((d) => d.name !== "spawn_agent");
-        const res = await runAgent(sp, {
-          provider: session.provider,
-          cwd: opts.cwd,
-          systemPrompt: readOnly ? SUBAGENT_EXPLORE_PROMPT : SUBAGENT_ACT_PROMPT,
-          toolDefs: childDefs,
-          maxSteps: 25,
-          signal: hooks?.signal,
-          ctx: { approve: opts.approveFn ?? (opts.yes ? () => true : makeApprover(session.approveState)), todos: session.todos },
-        });
-        const cost = estimateCost(session.provider.def.id, session.provider.model, res.usage.input, res.usage.output, res.usage.cacheRead, res.usage.cacheWrite);
-        session.usage.input += res.usage.input;
-        session.usage.output += res.usage.output;
-        if (cost != null) session.costUsd = (session.costUsd ?? 0) + cost;
-        recordUsage(res.usage.input, res.usage.output, cost);
-        const last = res.messages.at(-1);
-        return last?.role === "assistant" ? (last.content ?? "") : "";
-      },
-    },
     events,
-    images: images.length ? images : undefined,
+    approve: opts.approveFn ?? (opts.yes ? () => true : makeApprover(session.approveState)),
+    onCompacted: (before, after) => { if (!opts.json) console.log(C.dim(`(context compacted: ${before} -> ${after} messages)`)); },
   });
   (events as any).flush?.();
-  session.history.push({ role: "user", content: prompt, images: images.length ? images : undefined });
-  session.history.push(...result.messages);
-  session.steps += result.steps;
-  const turnCost = estimateCost(session.provider.def.id, session.provider.model, result.usage.input, result.usage.output, result.usage.cacheRead, result.usage.cacheWrite);
-  if (turnCost != null) session.costUsd = (session.costUsd ?? 0) + turnCost;
-  recordUsage(result.usage.input, result.usage.output, turnCost);
-  session.sessionFile = saveSession({
-    file: session.sessionFile,
-    provider: session.provider.def.id,
-    model: session.provider.model,
-    cwd: opts.cwd,
-    history: session.history,
-  });
-  const last = result.messages.at(-1);
-  return last?.role === "assistant" ? (last.content ?? "") : "";
+  return reply;
 }
 
 const SLASH_COMMANDS = ["/provider", "/providers", "/model", "/mode", "/image", "/clear", "/cost", "/diff", "/undo", "/checkpoints", "/allow", "/sessions", "/status", "/context", "/compact", "/doctor", "/help", "/exit"];
@@ -866,7 +802,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       const beforeTok = estimateTokens(session.history);
       console.log(C.dim("compacting context (this calls the model)…"));
       try {
-        session.history = await compactHistory(session.provider, session.history, opts.contextWindow, true);
+        session.history = await compactHistory(sideProvider(session.provider), session.history, opts.contextWindow, true, session.provider);
         const afterTok = estimateTokens(session.history);
         console.log(session.history.length !== before || afterTok < beforeTok
           ? C.green(`context compacted: ${before} -> ${session.history.length} messages (~${beforeTok} -> ~${afterTok} tokens)`)
@@ -1092,7 +1028,7 @@ async function main(): Promise<void> {
   }
 
   if (!process.env.BROSAI_CONTEXT_WINDOW && !argv.includes("--context-window")) opts.contextWindow = guessContextWindow(provider.def.id, provider.model);
-  const session: Session = { provider, history: [], usage: { input: 0, output: 0 }, costUsd: null, steps: 0, approveState: { all: false, approved: new Set() }, todos: [], pendingImages: [] };
+  const session: Session = { provider, cwd: opts.cwd, mode: opts.mode, history: [], usage: { input: 0, output: 0 }, costUsd: null, steps: 0, approveState: { all: false, approved: new Set() }, todos: [], pendingImages: [] };
 
   let mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));
   if (mcp.servers.length) {
@@ -1104,10 +1040,9 @@ async function main(): Promise<void> {
   if (tgDefs.length) session.mcpDefs = [...(session.mcpDefs ?? []), ...tgDefs];
   process.on("exit", () => mcp.close());
   const reconnectMcp = async () => {
-    mcp.close();
-    mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));
+    await mcp.sync(); // only changed servers reconnect; the rest keep running
     session.mcpDefs = [...mcp.toolDefs, ...tgDefs];
-    console.error(C.dim(`mcp: reconnected ${mcp.servers.join(", ") || "(none)"} (${mcp.toolDefs.length} tools)`));
+    console.error(C.dim(`mcp: synced ${mcp.servers.join(", ") || "(none)"} (${mcp.toolDefs.length} tools)`));
   };
   session.mcpCtl = {
     list: () => Object.entries(listMcpServers()).map(([name, s]) => ({ name, transport: s.url ? "http" : "stdio" })),
@@ -1149,7 +1084,8 @@ async function main(): Promise<void> {
     const { startWebServer, makeWebApprover } = await import("./web.ts");
     const approvals: WebApproval[] = [];
     const webApproveState = { all: false };
-    opts.approveFn = makeWebApprover(approvals, webApproveState, (cmd) => opts.yes || isReadOnlyCommand(cmd) || isAllowlisted(cmd));
+    let approvalNotify: (() => void) | undefined;
+    opts.approveFn = makeWebApprover(approvals, webApproveState, (cmd) => opts.yes || isReadOnlyCommand(cmd) || isAllowlisted(cmd), () => approvalNotify?.());
     const control = {
       getState: () => ({
         mode: opts.mode,
@@ -1267,7 +1203,7 @@ async function main(): Promise<void> {
       compact: async () => {
         const before = session.history.length;
         try {
-          session.history = await compactHistory(session.provider, session.history, opts.contextWindow, true);
+          session.history = await compactHistory(sideProvider(session.provider), session.history, opts.contextWindow, true, session.provider);
           session.sessionFile = saveSession({
             file: session.sessionFile,
             provider: session.provider.def.id,
@@ -1307,8 +1243,6 @@ async function main(): Promise<void> {
                 }
               },
               onUsage: (i, o) => {
-                session.usage.input += i;
-                session.usage.output += o;
                 emit("usage", { input: i, output: o });
               },
             }
@@ -1322,6 +1256,7 @@ async function main(): Promise<void> {
         }
       },
     });
+    approvalNotify = bridge.notifyApprovals;
     const webUrl = `http://localhost:${port}`;
     const tokenQ = process.env.BROS_WEB_TOKEN ? `?token=${encodeURIComponent(process.env.BROS_WEB_TOKEN)}` : "";
     console.log(C.green(`BrosAi web UI → ${webUrl}${tokenQ}  (${provider.def.name}/${provider.model}, cwd ${opts.cwd})`));

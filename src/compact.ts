@@ -37,11 +37,28 @@ export function pruneOldToolOutputs(messages: ChatMessage[]): void {
  * provider and keep the most recent messages verbatim. Returns history unchanged
  * when under the threshold or when compaction isn't possible.
  */
+async function summarize(provider: ResolvedProvider, serialized: string): Promise<string | null> {
+  try {
+    const res = await chatOnce(provider, {
+      messages: [
+        { role: "system", content: SUMMARIZE_PROMPT },
+        { role: "user", content: `Conversation to summarize:\n\n${serialized}` },
+      ],
+      tools: [],
+      maxTokens: 2048,
+    });
+    return res.content?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function compactHistory(
   provider: ResolvedProvider,
   history: ChatMessage[],
   maxTokens: number,
   force = false,
+  fallback?: ResolvedProvider,
 ): Promise<ChatMessage[]> {
   const budget = Math.floor(maxTokens * 0.8);
   if (!force && estimateTokens(history) <= budget) return history;
@@ -65,23 +82,14 @@ export async function compactHistory(
     serialized += line;
   }
 
-  try {
-    const res = await chatOnce(provider, {
-      messages: [
-        { role: "system", content: SUMMARIZE_PROMPT },
-        { role: "user", content: `Conversation to summarize:\n\n${serialized}` },
-      ],
-      tools: [],
-      maxTokens: 2048,
-    });
-    const summary = res.content?.trim();
-    if (!summary) return history;
-    return [
-      { role: "user", content: `[Summary of earlier conversation — details may be compressed]\n${summary}` },
-      { role: "assistant", content: "Understood. Continuing from the summary." },
-      ...tail,
-    ];
-  } catch {
-    return history;
-  }
+  // Try the requested provider first (usually the fast model); on failure or an
+  // empty summary, fall back to the main model once.
+  let summary = await summarize(provider, serialized);
+  if (!summary && fallback && fallback !== provider) summary = await summarize(fallback, serialized);
+  if (!summary) return history;
+  return [
+    { role: "user", content: `[Summary of earlier conversation — details may be compressed]\n${summary}` },
+    { role: "assistant", content: "Understood. Continuing from the summary." },
+    ...tail,
+  ];
 }

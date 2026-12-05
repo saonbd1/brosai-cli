@@ -34,6 +34,8 @@ export interface ResolvedProvider {
   apiKey: string;
   model: string;
   baseUrl: string;
+  /** Optional cheaper model for side work (compaction, read-only sub-agents). */
+  fastModel?: string;
 }
 
 export function resolveApiKey(providerId: string, stored?: ProviderSettings): { apiKey?: string; source?: string } {
@@ -90,7 +92,8 @@ export function resolveProvider(opts: {
   const baseUrl = opts.baseUrl ?? stored?.baseUrl ?? envBase ?? def.baseUrl;
   if (!baseUrl) throw new Error(`Provider "${providerId}" needs a baseUrl (--base-url or config)`);
 
-  return { def, apiKey, model, baseUrl };
+  const fastModel = stored?.fastModel?.trim() || process.env.BROSAI_FAST_MODEL?.trim() || undefined;
+  return { def, apiKey, model, baseUrl, fastModel };
 }
 
 export function storeKey(providerId: string, apiKey: string, extra: ProviderSettings = {}): void {

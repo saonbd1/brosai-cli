@@ -1,6 +1,7 @@
 import { spawn, execSync, type ChildProcess } from "node:child_process";
 import { readConfig, writeConfig } from "./config.ts";
 import type { ToolDef, ToolResult } from "./tools/index.ts";
+import { invalidateFileListCache } from "./tools/fast.ts";
 
 export interface McpServerConfig {
   /** stdio transport */
@@ -259,60 +260,125 @@ function sanitize(name: string): string {
 }
 
 export interface McpBridge {
-  toolDefs: ToolDef[];
+  /** All bridged tool defs, ordered by config order (stable across syncs — helps prompt caching). */
+  readonly toolDefs: ToolDef[];
+  readonly servers: string[];
   close: () => void;
-  servers: string[];
+  /**
+   * Reconcile connections with the on-disk config: connect new/changed servers,
+   * drop removed ones. Only touched servers reconnect — the rest keep running.
+   */
+  sync: () => Promise<{ added: string[]; removed: string[] }>;
 }
 
-/** Connect to all configured MCP servers and return bridged tool definitions. */
+/** Connect to all configured MCP servers (in parallel) and return bridged tool definitions. */
 export async function connectMcpServers(onWarn?: (msg: string) => void): Promise<McpBridge> {
-  const cfg = readConfig().mcpServers ?? {};
-  const names = Object.keys(cfg);
-  if (!names.length) return { toolDefs: [], close: () => {}, servers: [] };
+  const warn = onWarn ?? (() => {});
+  const clients = new Map<string, McpClient | McpHttpClient>();
+  const defsByServer = new Map<string, ToolDef[]>();
+  let lastCfg: Record<string, McpServerConfig> = {};
 
-  const clients: (McpClient | McpHttpClient)[] = [];
-  const toolDefs: ToolDef[] = [];
-  const connected: string[] = [];
+  const makeClient = (name: string, cfg: McpServerConfig) =>
+    cfg.url ? new McpHttpClient(name, cfg) : new McpClient(name, cfg as McpServerConfig & { command: string });
 
-  for (const name of names) {
-    const c = cfg[name].url ? new McpHttpClient(name, cfg[name]) : new McpClient(name, cfg[name] as McpServerConfig & { command: string });
+  const buildDefs = (name: string, c: McpClient | McpHttpClient, tools: { name: string; description?: string; inputSchema?: any }[]): ToolDef[] =>
+    tools.map((t) => {
+      const toolName = `mcp__${sanitize(name)}__${sanitize(t.name)}`;
+      return {
+        name: toolName,
+        description: `[MCP:${name}] ${t.description ?? t.name}`,
+        parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
+        execute: async (args: any, ctx: any): Promise<ToolResult> => {
+          const argObj = args && typeof args === "object" ? args : {};
+          if (ctx.approve) {
+            const ok = await ctx.approve(`mcp:${name}/${t.name} ${JSON.stringify(argObj).slice(0, 200)}`);
+            if (!ok) return { ok: false, output: `MCP tool ${name}/${t.name} denied by user` };
+          }
+          try {
+            const r = await c.callTool(t.name, argObj);
+            invalidateFileListCache(); // MCP tools can mutate the workspace
+            const out = r.content.length > 30_000 ? r.content.slice(0, 30_000) + "\n…[truncated]" : r.content;
+            return { ok: !r.isError, output: out };
+          } catch (e) {
+            return { ok: false, output: `MCP error (${name}/${t.name}): ${e instanceof Error ? e.message : String(e)}` };
+          }
+        },
+      };
+    });
+
+  const connectOne = async (name: string, cfg: McpServerConfig) => {
+    const c = makeClient(name, cfg);
     try {
       await c.start();
       const tools = await c.listTools();
-      clients.push(c);
-      connected.push(name);
-      for (const t of tools) {
-        const toolName = `mcp__${sanitize(name)}__${sanitize(t.name)}`;
-        toolDefs.push({
-          name: toolName,
-          description: `[MCP:${name}] ${t.description ?? t.name}`,
-          parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
-          execute: async (args: any, ctx: any): Promise<ToolResult> => {
-            const argObj = args && typeof args === "object" ? args : {};
-            if (ctx.approve) {
-              const ok = await ctx.approve(`mcp:${name}/${t.name} ${JSON.stringify(argObj).slice(0, 200)}`);
-              if (!ok) return { ok: false, output: `MCP tool ${name}/${t.name} denied by user` };
-            }
-            try {
-              const r = await c.callTool(t.name, argObj);
-              const out = r.content.length > 30_000 ? r.content.slice(0, 30_000) + "\n…[truncated]" : r.content;
-              return { ok: !r.isError, output: out };
-            } catch (e) {
-              return { ok: false, output: `MCP error (${name}/${t.name}): ${e instanceof Error ? e.message : String(e)}` };
-            }
-          },
-        });
-      }
+      return { client: c, defs: buildDefs(name, c, tools) };
     } catch (e) {
-      onWarn?.(`MCP server "${name}" failed to start: ${e instanceof Error ? e.message : String(e)}${c.stderr ? ` — stderr: ${c.stderr.slice(-300)}` : ""}`);
       c.close();
+      throw e;
     }
-  }
+  };
+
+  const failMsg = (name: string, e: unknown, c?: { stderr: string }) =>
+    `MCP server "${name}" failed to start: ${e instanceof Error ? e.message : String(e)}${c?.stderr ? ` — stderr: ${c.stderr.slice(-300)}` : ""}`;
+
+  // Parallel connect: startup takes about as long as the slowest server, and one
+  // failure doesn't block the rest. allSettled preserves config order.
+  const boot = async () => {
+    const cfg = readConfig().mcpServers ?? {};
+    lastCfg = cfg;
+    const names = Object.keys(cfg);
+    const results = await Promise.allSettled(names.map((n) => connectOne(n, cfg[n])));
+    results.forEach((r, i) => {
+      const name = names[i];
+      if (r.status === "fulfilled") {
+        clients.set(name, r.value.client);
+        defsByServer.set(name, r.value.defs);
+      } else {
+        warn(failMsg(name, r.reason));
+      }
+    });
+  };
+  await boot();
 
   return {
-    toolDefs,
-    servers: connected,
-    close: () => { for (const c of clients) c.close(); },
+    get toolDefs() {
+      const out: ToolDef[] = [];
+      for (const n of Object.keys(lastCfg)) {
+        const d = defsByServer.get(n);
+        if (d) out.push(...d);
+      }
+      return out;
+    },
+    get servers() { return [...clients.keys()]; },
+    close() { for (const c of clients.values()) c.close(); clients.clear(); defsByServer.clear(); },
+    async sync() {
+      const cfg = readConfig().mcpServers ?? {};
+      const added: string[] = [], removed: string[] = [];
+      const same = (a?: McpServerConfig, b?: McpServerConfig) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      // Drop removed or reconfigured servers — only those connections change.
+      for (const name of [...clients.keys()]) {
+        if (!cfg[name] || !same(cfg[name], lastCfg[name])) {
+          clients.get(name)!.close();
+          clients.delete(name);
+          defsByServer.delete(name);
+          if (!cfg[name]) removed.push(name);
+        }
+      }
+      // Connect added or reconfigured servers.
+      for (const name of Object.keys(cfg)) {
+        if (clients.has(name)) continue;
+        try {
+          const r = await connectOne(name, cfg[name]);
+          clients.set(name, r.client);
+          defsByServer.set(name, r.defs);
+          added.push(name);
+        } catch (e) {
+          warn(failMsg(name, e));
+        }
+      }
+      lastCfg = cfg;
+      return { added, removed };
+    },
   };
 }
 

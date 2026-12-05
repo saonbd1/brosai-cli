@@ -71,6 +71,8 @@ export interface WebBridge {
   /** Called for each user message; returns the agent's reply text.
    *  When the request asks for streaming, `emit` sends live agent events. */
   onMessage: (text: string, emit?: WebEmit, signal?: AbortSignal) => Promise<{ reply: string; error?: string; usage?: { input: number; output: number; cost: number | null } }>;
+  /** Push the current approval list to SSE subscribers — wire to makeWebApprover's onPending. */
+  notifyApprovals?: () => void;
   close: () => void;
 }
 
@@ -85,7 +87,20 @@ export function startWebServer(opts: {
   const ctl = opts.control;
   // One agent turn at a time: concurrent turns would interleave writes to the shared session history.
   let busy = false;
-  const denyAllApprovals = () => { for (const a of approvals.splice(0)) a.resolve(false); };
+  // SSE subscribers for live approval-list updates (replaces client-side polling).
+  const approvalSubs = new Set<import("node:http").ServerResponse>();
+  const approvalList = () => approvals.map((a) => ({ id: a.id, cmd: a.cmd }));
+  const emitApprovals = () => {
+    if (!approvalSubs.size) return;
+    const data = `event: approvals\ndata: ${JSON.stringify(approvalList())}\n\n`;
+    for (const s of approvalSubs) { try { s.write(data); } catch { approvalSubs.delete(s); } }
+  };
+  const dropApproval = (a: WebApproval) => {
+    const i = approvals.indexOf(a);
+    if (i >= 0) approvals.splice(i, 1);
+    emitApprovals();
+  };
+  const denyAllApprovals = () => { for (const a of approvals.splice(0)) { emitApprovals(); a.resolve(false); } };
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -129,7 +144,15 @@ export function startWebServer(opts: {
       }
       if (req.method === "GET" && url.pathname === "/api/ping") return json(200, { ok: true });
       if (req.method === "GET" && url.pathname === "/api/approvals") {
-        return json(200, approvals.map((a) => ({ id: a.id, cmd: a.cmd })));
+        return json(200, approvalList());
+      }
+      if (req.method === "GET" && url.pathname === "/api/approvals/stream") {
+        res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });
+        approvalSubs.add(res);
+        res.write(`event: approvals\ndata: ${JSON.stringify(approvalList())}\n\n`);
+        const hb = setInterval(() => { try { res.write(": hb\n\n"); } catch {} }, 20_000);
+        res.on("close", () => { clearInterval(hb); approvalSubs.delete(res); });
+        return;
       }
       if (req.method === "GET" && url.pathname === "/api/state") {
         return json(200, ctl ? ctl.getState() : { mode: "act", provider: null, providers: [], mcp: [] });
@@ -211,12 +234,13 @@ export function startWebServer(opts: {
       if (req.method === "POST" && url.pathname === "/api/approve-all" && ctl?.approveAll) {
         ctl.approveAll();
         for (const a of approvals.splice(0)) a.resolve(true);
+        emitApprovals();
         return json(200, { ok: true });
       }
       if (req.method === "POST" && url.pathname === "/api/approve") {
         const { id, ok, all } = await readBody();
         const a = approvals.find((x) => x.id === id);
-        if (a) { approvals.splice(approvals.indexOf(a), 1); a.resolve(Boolean(ok), Boolean(all)); }
+        if (a) { dropApproval(a); a.resolve(Boolean(ok), Boolean(all)); }
         return json(200, { ok: true });
       }
       if (req.method === "POST" && url.pathname === "/api/message") {
@@ -281,12 +305,14 @@ export function startWebServer(opts: {
     server,
     approvals,
     onMessage: opts.onMessage,
+    /** Push the current approval list to SSE subscribers — wire to makeWebApprover's onPending. */
+    notifyApprovals: emitApprovals,
     close: () => server.close(),
   };
 }
 
 /** Approver that queues requests for the web UI instead of prompting on a TTY. */
-export function makeWebApprover(approvals: WebApproval[], state: { all: boolean }, autoApprove?: (cmd: string) => boolean) {
+export function makeWebApprover(approvals: WebApproval[], state: { all: boolean }, autoApprove?: (cmd: string) => boolean, onPending?: () => void) {
   let nextId = 1; // monotonic: a stale click on an old id can never approve a newer command
   return (cmd: string) =>
     new Promise<{ ok: boolean; all?: boolean }>((resolve) => {
@@ -300,5 +326,6 @@ export function makeWebApprover(approvals: WebApproval[], state: { all: boolean 
           resolve({ ok, all });
         },
       });
+      onPending?.();
     }).then((r) => r.ok);
 }

@@ -23,6 +23,8 @@ export interface ProviderSettings {
   baseUrl?: string;
   /** Display-name override, e.g. "Colibri" for a custom endpoint. */
   name?: string;
+  /** Cheaper/faster model used for side work (compaction summaries, read-only sub-agents). */
+  fastModel?: string;
 }
 
 export interface BrosConfig {

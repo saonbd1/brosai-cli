@@ -44,7 +44,13 @@ export interface AssistantTurn {
   finishReason?: string;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number, signal?: AbortSignal | null) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason ?? new Error("aborted"));
+    const t = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    const onAbort = () => { clearTimeout(t); reject(signal!.reason ?? new Error("aborted")); };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 // Cerebras-style TPM quotas refill continuously, so a per-minute window needs
 // up to ~60s to recover — far longer than the 5xx backoff below.
@@ -71,7 +77,7 @@ async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Prom
     } catch (e) {
       if (init.signal?.aborted) throw e;
       if (transient < retries) {
-        await sleep(1000 * 2 ** transient);
+        await sleep(1000 * 2 ** transient, init.signal);
         transient++;
         continue;
       }
@@ -81,11 +87,11 @@ async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Prom
     if (res.status === 429 && Date.now() < rateLimitDeadline) {
       const wait = retryAfterMs(res) ?? Math.min(30_000, 2000 * 2 ** rateLimited);
       rateLimited++;
-      await sleep(Math.min(wait, Math.max(0, rateLimitDeadline - Date.now())));
+      await sleep(Math.min(wait, Math.max(0, rateLimitDeadline - Date.now())), init.signal);
       continue;
     }
     if (res.status >= 500 && transient < retries) {
-      await sleep(1000 * 2 ** transient);
+      await sleep(1000 * 2 ** transient, init.signal);
       transient++;
       continue;
     }

@@ -20,6 +20,11 @@ export const SUBAGENT_EXPLORE_PROMPT = `You are a read-only exploration sub-agen
 
 export const READONLY_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "todo_write", "load_skill"]);
 
+/** Provider to use for side work (compaction summaries, read-only sub-agents): the configured fastModel when set, else the main provider. */
+export function sideProvider(provider: ResolvedProvider): ResolvedProvider {
+  return provider.fastModel && provider.fastModel !== provider.model ? { ...provider, model: provider.fastModel } : provider;
+}
+
 export interface SessionState {
   provider: ResolvedProvider | null;
   cwd: string;
@@ -54,9 +59,10 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
   if (!opts.noCheckpoint && session.mode !== "plan") {
     await createCheckpoint(session.cwd, prompt);
   }
+  const side = sideProvider(provider);
   if (session.mode !== "plan" && session.history.length > 6) {
     const before = session.history.length;
-    session.history = await compactHistory(provider, session.history, contextWindow);
+    session.history = await compactHistory(side, session.history, contextWindow, false, provider);
     if (session.history.length !== before) opts.onCompacted?.(before, session.history.length);
   }
 
@@ -76,7 +82,8 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd),
     toolDefs: allDefs,
     maxSteps: opts.maxSteps ?? 100,
-    contextWindow: opts.contextWindow,
+    contextWindow,
+    compactProvider: side,
     signal: opts.signal,
     ctx: {
       approve: opts.approve,
@@ -86,16 +93,26 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
         const childDefs = readOnly
           ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
           : TOOLS.filter((d) => d.name !== "spawn_agent");
-        const res = await runAgent(sp, {
-          provider,
+        const childOpts = {
           cwd: session.cwd,
           systemPrompt: readOnly ? SUBAGENT_EXPLORE_PROMPT : SUBAGENT_ACT_PROMPT,
           toolDefs: childDefs,
           maxSteps: 25,
           signal: opts.signal,
           ctx: { approve: opts.approve, todos: session.todos },
-        });
-        const cost = estimateCost(provider.def.id, provider.model, res.usage.input, res.usage.output, res.usage.cacheRead, res.usage.cacheWrite);
+        };
+        // Side work runs on the fast model when configured; if that provider
+        // call fails outright, retry once on the main model.
+        let used = side;
+        let res;
+        try {
+          res = await runAgent(sp, { provider: side, ...childOpts });
+        } catch (e) {
+          if (side === provider) throw e;
+          used = provider;
+          res = await runAgent(sp, { provider, ...childOpts });
+        }
+        const cost = estimateCost(used.def.id, used.model, res.usage.input, res.usage.output, res.usage.cacheRead, res.usage.cacheWrite);
         session.usage.input += res.usage.input;
         session.usage.output += res.usage.output;
         if (cost != null) session.costUsd = (session.costUsd ?? 0) + cost;

@@ -1,0 +1,163 @@
+// Verifies this batch's infra changes:
+//  6. MCP servers connect in parallel (startup ~= slowest, one failure doesn't block)
+//     and sync() only touches added/removed servers, keeping tool order stable.
+//  7. fastModel is used for compaction summaries, falling back to the main model on failure.
+//  9. web_fetch caches for 5 minutes; workspace file list caches until invalidated.
+// Run: bun test/infra.test.ts
+import { createServer } from "node:http";
+import { mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+let failures = 0;
+const check = (name: string, ok: boolean, extra = "") => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${extra ? ` — ${extra}` : ""}`);
+  if (!ok) failures++;
+};
+
+/* ---------------- 6. MCP parallel connect + incremental sync ---------------- */
+
+const tmp = mkdtempSync(join(tmpdir(), "brosai-test-"));
+const fakeMcp = join(tmp, "fake-mcp.js");
+const startLog = join(tmp, "starts.log");
+writeFileSync(fakeMcp, `
+import { appendFileSync } from "node:fs";
+const delay = Number(process.argv[2] || 0);
+const tag = process.argv[3] || "";
+const out = process.argv[4] || "";
+if (tag && out) appendFileSync(out, tag + " " + Date.now() + "\\n");
+let buf = "";
+process.stdin.on("data", (d) => {
+  buf += d; let i;
+  while ((i = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+    if (!line) continue;
+    let msg; try { msg = JSON.parse(line); } catch { continue; }
+    if (msg.id == null) continue;
+    const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\\n");
+    const later = (fn) => setTimeout(fn, delay);
+    if (msg.method === "initialize") later(() => reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }));
+    else if (msg.method === "tools/list") later(() => reply({ tools: [{ name: "ping", description: "ping", inputSchema: { type: "object", properties: {} } }] }));
+    else reply({});
+  }
+});
+`);
+
+const cfgPath = join(tmp, "config.json");
+const writeCfg = (servers: Record<string, unknown>) =>
+  writeFileSync(cfgPath, JSON.stringify({ version: 1, providers: {}, mcpServers: servers }));
+
+process.env.BROS_CONFIG_PATH = cfgPath;
+
+const srv = (ms: number, tag: string) => ({ command: process.execPath, args: [fakeMcp, String(ms), tag, startLog] });
+const BAD = { command: process.execPath, args: ["-e", "process.exit(1)"] };
+
+const { connectMcpServers } = await import("../src/mcp.ts");
+
+writeCfg({ alpha: srv(800, "alpha"), beta: srv(400, "beta"), gamma: BAD });
+const warns: string[] = [];
+const t0 = Date.now();
+const mcp = await connectMcpServers((m) => warns.push(m));
+const elapsed = Date.now() - t0;
+
+// Parallel proof: both servers must have STARTED within a small window of each
+// other — sequential connect would start beta ~800ms after alpha.
+const starts = new Map<string, number>();
+if (existsSync(startLog)) {
+  for (const line of (await import("node:fs")).readFileSync(startLog, "utf8").trim().split("\n")) {
+    const [tag, ts] = line.split(" ");
+    starts.set(tag, Number(ts));
+  }
+}
+const spread = starts.has("alpha") && starts.has("beta") ? Math.abs(starts.get("alpha")! - starts.get("beta")!) : Infinity;
+check("parallel: servers started concurrently (start spread <500ms)", spread < 500, `spread=${spread}ms elapsed=${elapsed}ms`);
+check("failure doesn't block: alpha+beta connected, gamma warned", mcp.servers.includes("alpha") && mcp.servers.includes("beta") && !mcp.servers.includes("gamma") && warns.some((w) => w.includes("gamma")));
+check("tool order stable = config order", mcp.toolDefs.map((d) => d.name).join(",") === "mcp__alpha__ping,mcp__beta__ping", mcp.toolDefs.map((d) => d.name).join(","));
+
+// Incremental sync: drop beta, add delta — alpha must not reconnect.
+writeCfg({ alpha: srv(800, "alpha"), delta: srv(0, "delta") });
+const t1 = Date.now();
+const syncRes = await mcp.sync();
+const syncElapsed = Date.now() - t1;
+check("sync: removed beta, added delta", syncRes.removed.includes("beta") && syncRes.added.includes("delta"), JSON.stringify(syncRes));
+check("sync: only delta connected (fast, <800ms)", syncElapsed < 800, `${syncElapsed}ms`);
+check("sync: tool order follows config (alpha before delta)", mcp.toolDefs.map((d) => d.name).join(",") === "mcp__alpha__ping,mcp__delta__ping", mcp.toolDefs.map((d) => d.name).join(","));
+mcp.close();
+
+/* ---------------- 7. fastModel for compaction + fallback ---------------- */
+
+const modelsSeen: string[] = [];
+const sse = (chunks: string[]) => chunks.map((c) => `data: ${c}\n\n`).join("") + "data: [DONE]\n\n";
+const llm = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => (body += d));
+  req.on("end", () => {
+    const { model } = JSON.parse(body);
+    modelsSeen.push(model);
+    if (model === "fast-bad") { res.writeHead(400).end("no"); return; } // non-retryable -> triggers fallback
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(sse([
+      JSON.stringify({ choices: [{ delta: { content: "SUMMARY-TEXT" }, finish_reason: "stop" }] }),
+      JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
+    ]));
+  });
+});
+await new Promise((r) => llm.listen(0, r));
+const llmPort = (llm.address() as any).port;
+const mkProv = (model: string): any => ({
+  apiKey: "t", baseUrl: `http://localhost:${llmPort}/v1`, model,
+  def: { id: "custom", name: "mock", api: "openai-compat", apiKeyEnv: [], models: [] },
+});
+
+const { compactHistory } = await import("../src/compact.ts");
+const history = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `msg ${i} `.repeat(20) }));
+
+modelsSeen.length = 0;
+const r1 = await compactHistory(mkProv("fast-ok"), history, 1_000_000, true, mkProv("main-ok"));
+check("fastModel: summary request used fast model", modelsSeen[0] === "fast-ok", modelsSeen.join(","));
+check("fastModel: history compacted", r1.length < history.length && JSON.stringify(r1).includes("SUMMARY-TEXT"));
+
+modelsSeen.length = 0;
+const r2 = await compactHistory(mkProv("fast-bad"), history, 1_000_000, true, mkProv("main-ok"));
+check("fallback: fast failure retried on main model", modelsSeen.includes("main-ok"), modelsSeen.join(","));
+check("fallback: still compacted", r2.length < history.length);
+llm.close();
+
+/* ---------------- 9a. web_fetch cache ---------------- */
+
+let fetchHits = 0;
+const web = createServer((req, res) => {
+  fetchHits++;
+  res.writeHead(200, { "content-type": "text/plain" });
+  res.end("hello world page");
+});
+await new Promise((r) => web.listen(0, r));
+const webPort = (web.address() as any).port;
+const { TOOLS } = await import("../src/tools/index.ts");
+const webFetch = TOOLS.find((t) => t.name === "web_fetch")!;
+const wsDir = mkdtempSync(join(tmpdir(), "brosai-ws-"));
+const tctx: any = { cwd: wsDir };
+
+fetchHits = 0;
+await webFetch.execute({ url: `http://localhost:${webPort}/a`, max_chars: 100 }, tctx);
+await webFetch.execute({ url: `http://localhost:${webPort}/a`, max_chars: 50 }, tctx); // different clip, same URL
+check("web_fetch: second call served from cache", fetchHits === 1, `hits=${fetchHits}`);
+await webFetch.execute({ url: `http://localhost:${webPort}/b` }, tctx);
+check("web_fetch: different URL refetches", fetchHits === 2, `hits=${fetchHits}`);
+web.close();
+
+/* ---------------- 9b. workspace file-list cache ---------------- */
+
+const { listWorkspaceFiles, invalidateFileListCache } = await import("../src/tools/fast.ts");
+const flDir = mkdtempSync(join(tmpdir(), "brosai-fl-"));
+writeFileSync(join(flDir, "a.txt"), "a");
+const l1 = await listWorkspaceFiles(flDir, flDir);
+writeFileSync(join(flDir, "b.txt"), "b");
+const l2 = await listWorkspaceFiles(flDir, flDir);
+check("file list: cached (b.txt not yet visible)", l1.includes("a.txt") && !l2.includes("b.txt"));
+invalidateFileListCache();
+const l3 = await listWorkspaceFiles(flDir, flDir);
+check("file list: invalidate picks up b.txt", l3.includes("b.txt"));
+
+console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll infra checks passed.");
+process.exit(failures ? 1 : 0);

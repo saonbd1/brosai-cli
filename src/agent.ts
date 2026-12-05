@@ -27,6 +27,8 @@ export interface AgentOptions {
   images?: string[];
   /** Model context window; enables mid-turn compaction when history grows too large. */
   contextWindow?: number;
+  /** Cheaper model for mid-turn compaction summaries; falls back to `provider` on failure. */
+  compactProvider?: ResolvedProvider;
 }
 
 export interface AgentResult {
@@ -84,7 +86,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     if (opts.contextWindow && steps > 1) {
       const rest = messages.slice(1);
       // Pass the full window — compactHistory applies its 0.8 budget factor itself.
-      const compacted = await compactHistory(opts.provider, rest, opts.contextWindow);
+      const compacted = await compactHistory(opts.compactProvider ?? opts.provider, rest, opts.contextWindow, false, opts.provider);
       if (compacted !== rest) {
         messages.splice(1, messages.length - 1, ...compacted);
         opts.events?.onText?.("\n\n_(context compacted)_\n\n");
