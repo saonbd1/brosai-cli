@@ -11,8 +11,12 @@ actually wire it up with the `mcp_add` tool (it asks the user for approval).
 
 ## GitHub
 
-Official remote MCP server: `https://api.githubcopilot.com/mcp/`
-Auth: a Personal Access Token sent as a header.
+**First check `gh auth status`** — if the `gh` CLI is installed and
+authenticated, GitHub is already connected: use `gh`/`git` directly and do
+NOT add an MCP server. Never run `gh auth login` (interactive — it hangs).
+
+Only if `gh` is missing or unauthenticated, use the official remote MCP
+server `https://api.githubcopilot.com/mcp/` with a Personal Access Token:
 
 1. Ask the user for a PAT if they haven't provided one. They create it at
   https://github.com/settings/tokens — a classic token with `repo` scope, or a

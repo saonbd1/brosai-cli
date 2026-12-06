@@ -15,10 +15,14 @@ for push/pull). Don't web-search GitHub basics.
 gh auth status        # if gh exists
 ```
 
+- **If `gh auth status` shows logged in — just use `gh`. Do NOT run
+  `gh auth login`** — it is interactive and will hang the session.
 - If `gh` missing: `winget install GitHub.cli` (Windows) / `apt install gh`.
-- If not authed: `gh auth login` (interactive — ask user) or use a PAT.
+- If not authed: tell the user to run `gh auth login` themselves — never run
+  it from the agent.
 - MCP alternative: `mcp_add` github via `connect-accounts` skill, then
-  `mcp__github__*` tools handle repos/PRs/issues without local auth.
+  `mcp__github__*` tools handle repos/PRs/issues without local auth — only
+  use this when `gh` is unavailable or the user asks for it.
 
 ## Common operations
 

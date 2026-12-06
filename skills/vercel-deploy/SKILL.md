@@ -12,7 +12,7 @@ edge cases not covered here.
 
 ```bash
 npm i -g vercel            # once
-vercel login               # interactive — if not authed, ask user to run it or provide a token
+vercel whoami             # check auth FIRST — if logged in, never run `vercel login` (interactive, hangs)
 vercel                    # deploy cwd (preview)
 vercel --prod             # production deploy
 vercel env add NAME prod  # add env var (prompts for value)
