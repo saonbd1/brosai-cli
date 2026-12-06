@@ -277,12 +277,14 @@ async function githubAuthFlow(): Promise<void> {
   }
 }
 
-async function fetchModelList(baseUrl: string): Promise<string[]> {
+async function fetchModelList(baseUrl: string, apiKey?: string): Promise<string[]> {
   try {
     const root = baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
     const urls = [`${baseUrl.replace(/\/+$/, "")}/models`, `${root}/api/tags`];
+    const headers: Record<string, string> = {};
+    if (apiKey?.trim()) headers.authorization = `Bearer ${apiKey.trim()}`;
     for (const u of urls) {
-      const res = await fetch(u, { signal: AbortSignal.timeout(8_000) });
+      const res = await fetch(u, { signal: AbortSignal.timeout(8_000), headers });
       if (!res.ok) continue;
       const d: any = await res.json();
       const names = (d.data ?? d.models ?? []).map((m: any) => String(m.id ?? m.name ?? "")).filter(Boolean);
@@ -1147,6 +1149,29 @@ async function main(): Promise<void> {
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) };
         }
+      },
+      configureProvider: async (input: any) => {
+        const id = String(input?.id ?? "custom").trim() || "custom";
+        if (!getProvider(id)) return { ok: false, error: `unknown provider: ${id}` };
+        const merged = { ...(readConfig().providers[id]?.settings ?? {}) };
+        if (input.name != null) { const v = String(input.name).trim().slice(0, 60); if (v) merged.name = v; }
+        if (input.baseUrl != null) { const v = String(input.baseUrl).trim().replace(/\/+$/, "").slice(0, 300); if (v) merged.baseUrl = v; }
+        if (input.model != null) { const v = String(input.model).trim().slice(0, 200); if (v) merged.model = v; }
+        if (input.apiKey != null && String(input.apiKey).trim()) merged.apiKey = String(input.apiKey).trim().slice(0, 500);
+        if (input.contextWindow != null) { const n = Number(input.contextWindow); if (Number.isFinite(n) && n > 0) merged.contextWindow = Math.floor(n); }
+        try {
+          saveProviderSettings(id, merged, { setLastUsed: false });
+          provider = resolveProvider({ providerId: id });
+          session.provider = provider;
+          setLastUsedProvider(id);
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        }
+      },
+      listProviderModels: async (baseUrl: string, apiKey?: string) => {
+        const models = await fetchModelList(baseUrl, apiKey);
+        return models.length ? { models } : { models, error: "no models found — check base URL and key" };
       },
       addMcp: async (input: any) => {
         const name = String(input?.name ?? "").trim();

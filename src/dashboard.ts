@@ -19,7 +19,6 @@ export const DASHBOARD_HTML = `<!doctype html>
     select{height:32px;padding:0 28px 0 9px}.seg{display:flex;height:32px;padding:2px;border:1px solid var(--border);border-radius:7px;background:var(--panel)}.seg button{border:0;border-radius:5px;padding:0 10px;background:transparent;color:var(--muted)}.seg button.on{background:var(--accent);color:white}.seg.plan-on button.on{background:var(--amber);color:#0b1120}
     .icon-btn{height:32px;border:1px solid var(--border);border-radius:8px;background:#111a31;color:var(--text);padding:0 10px;transition:transform .16s ease,border-color .16s ease,background .16s ease}.icon-btn:hover{background:var(--panel2);border-color:#53699e;transform:translateY(-1px)}
     .status{display:flex;align-items:center;gap:7px;color:var(--muted);white-space:nowrap}.status-path{max-width:230px;overflow:hidden;text-overflow:ellipsis}
-    .agent-status{display:flex;align-items:center;gap:7px;max-width:900px;margin:0 auto 6px;padding:0 4px;color:var(--muted);font-size:11px}.agent-status.hidden{display:none}.agent-status-dot{width:6px;height:6px;border-radius:50%;background:var(--blue);animation:agentpulse 1.1s ease-in-out infinite}@keyframes agentpulse{0%,100%{opacity:.25}50%{opacity:1}}
     .layout{min-height:0;display:grid;grid-template-columns:232px minmax(420px,1fr) 292px}.left,.right{min-height:0;background:#0d1426cc}.left{border-right:1px solid var(--border);padding:12px;display:flex;flex-direction:column}.right{border-left:1px solid var(--border);overflow:auto;box-shadow:-12px 0 40px #03071433}
     .section-head{display:flex;justify-content:space-between;align-items:center;height:28px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.new-chat{width:100%;height:34px;border:1px solid var(--border);border-radius:6px;background:#1a2438;color:var(--text);margin:4px 0 10px}.new-chat:hover{border-color:#3d5478}
     .session-list{display:grid;gap:3px;overflow:auto;flex:1}.session{width:100%;text-align:left;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text);padding:8px}.session:hover{background:var(--panel)}.session.active{background:#1d2a44;border-color:#2c3d5c}.session-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.session-meta{margin-top:3px;color:var(--muted);font-size:11px}.workspace{margin-top:10px}
@@ -56,6 +55,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       <div class="status"><span class="muted status-path mono" id="cwd">~</span><span class="status-token" id="usageTop">0 tok · $0.00</span></div>
       <div class="top-controls">
         <select class="provider-select" id="provider" title="Provider"></select>
+        <button class="icon-btn" id="provCfg" title="Configure custom provider">Custom</button>
         <div class="seg" id="mode"><button data-mode="act" class="on">Act</button><button data-mode="plan">Plan</button></div>
         <button class="icon-btn mcp-desktop" id="mcpToggle">MCP <span class="muted" id="mcpCount">0</span></button>
         <button class="icon-btn" id="activityToggle" title="Toggle activity panel">Panel</button>
@@ -82,7 +82,6 @@ export const DASHBOARD_HTML = `<!doctype html>
           </div>
         </div>
         <div id="approvalStack"></div>
-        <div id="agentStatus" class="agent-status hidden"><span class="agent-status-dot"></span><span id="agentStatusText"></span></div>
         <div class="composer-wrap">
           <div class="composer">
             <div id="imgChips"></div>
@@ -109,6 +108,17 @@ export const DASHBOARD_HTML = `<!doctype html>
       <span></span><div><button class="icon-btn" id="mAdd">Connect</button> <span class="muted" id="mMsg"></span></div>
     </div>
   </div>
+  <div class="drawer hidden" id="provDrawer">
+    <div class="drawer-head"><strong>Custom provider</strong><button class="icon-btn" id="provClose">Close</button></div>
+    <div class="mcp-form" style="grid-template-columns:100px 1fr">
+      <label>Name</label><input id="pName" placeholder="Colibri">
+      <label>Base URL</label><input id="pUrl" placeholder="http://localhost:8000/v1">
+      <label>API key</label><input id="pKey" type="password" placeholder="leave blank to keep">
+      <label>Model</label><input id="pModel" list="pModelList" placeholder="model id" autocomplete="off"><datalist id="pModelList"></datalist>
+      <label></label><div><button class="icon-btn" id="pFetch">Fetch models</button> <button class="icon-btn" id="pSave">Save &amp; use</button> <span class="muted" id="pMsg"></span></div>
+    </div>
+    <div class="muted" style="margin-top:8px">Saves to the "custom" provider and switches to it.</div>
+  </div>
   <div class="overlay hidden" id="diffOverlay">
     <div class="overlay-card">
       <div class="overlay-head"><strong>Workspace diff</strong><button class="icon-btn" id="diffClose">Close</button></div>
@@ -130,7 +140,6 @@ export const DASHBOARD_HTML = `<!doctype html>
     let skills=[];
     async function loadSkills(){const r=await api('/api/skills');skills=r.skills||[];const v=document.querySelector('.panel-tab.on');if(v&&v.dataset.view==='skills')renderPanel()}
     async function api(path,options){const r=await fetch(path,options);let d={};try{d=await r.json()}catch{}if(!r.ok)d.error=d.error||\`HTTP \${r.status}\`;return d}
-    function setAgentStatus(t){const el=document.getElementById('agentStatus');if(!t){el.classList.add('hidden');return}el.classList.remove('hidden');document.getElementById('agentStatusText').textContent=t}
     function fmtTok(n){return n>=1000?(n/1000).toFixed(1)+'k':String(n)}
     function fmtUsage(){document.getElementById('usageTop').textContent=\`\${fmtTok(usage.input+usage.output)} tok · $\${(usage.cost||0).toFixed(2)}\`;renderPanel()}
     async function getState(){
@@ -184,8 +193,7 @@ export const DASHBOARD_HTML = `<!doctype html>
         for(;;){const x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});
           let i;while((i=buf.indexOf('\\n\\n'))>=0){const fr=buf.slice(0,i);buf=buf.slice(i+2);const ev=(fr.match(/^event: (.*)$/m)||[])[1];const dt=(fr.match(/^data: (.*)$/m)||[])[1];if(!ev||dt===undefined)continue;let d={};try{d=JSON.parse(dt)}catch{continue}
             if(ev==='text'){reply+=d.delta||'';ai.textContent=reply;scroll()}
-            if(ev==='status'){setAgentStatus(d.text||'working')}
-            else if(ev==='tool_start'){setAgentStatus('running '+d.name);if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(working…)</span>';const card=toolCard(d.name,d.args);ai.parentElement.insertBefore(card,ai);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderPanel()}
+            else if(ev==='tool_start'){const card=toolCard(d.name,d.args);ai.parentElement.insertBefore(card,ai);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderPanel()}
             else if(ev==='tool_end'){const cards=[...ai.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+' ✓',detail:'',time:Date.now()});renderPanel()}
             else if(ev==='todos'){todos=(d.todos||[]).map(t=>({text:t.content||t.text,done:t.status==='completed'||t.done,active:t.status==='in_progress'}));renderPanel()}
             else if(ev==='usage'){usage.input+=d.input||0;usage.output+=d.output||0;fmtUsage()}
@@ -194,7 +202,7 @@ export const DASHBOARD_HTML = `<!doctype html>
           }
         }
       }catch(e){if(!curAbort?.signal.aborted){ai.classList.remove('streaming');addError(e.message)}}
-      finally{setAgentStatus(null);ai.classList.remove('streaming');if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(stopped)</span>';curAbort=null;document.getElementById('stop').classList.add('hidden');document.getElementById('send').disabled=false;pendingImages=0;document.getElementById('imgChips').innerHTML='';scroll();pollApprovals();getState()}
+      finally{ai.classList.remove('streaming');if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(stopped)</span>';curAbort=null;document.getElementById('stop').classList.add('hidden');document.getElementById('send').disabled=false;pendingImages=0;document.getElementById('imgChips').innerHTML='';scroll();pollApprovals();getState()}
     }
     document.getElementById('send').onclick=send;document.getElementById('stop').onclick=()=>{curAbort?.abort();document.getElementById('stop').classList.add('hidden')};
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}if(e.key==='Escape')curAbort?.abort()};
@@ -226,14 +234,17 @@ export const DASHBOARD_HTML = `<!doctype html>
     /* images */
     document.getElementById('attach').onclick=()=>document.getElementById('file').click();
     document.getElementById('file').onchange=async()=>{const files=[...document.getElementById('file').files];document.getElementById('file').value='';for(const f of files){if(f.size>8*1024*1024){addError(f.name+': over 8MB');continue}const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(f)});const r=await api('/api/image',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data,name:f.name})});if(r.error){addError(r.error);continue}pendingImages=r.count;const c=document.createElement('span');c.className='img-chip';c.textContent='🖼 '+f.name+' ('+r.count+')';document.getElementById('imgChips').appendChild(c)}};
-    /* approvals — live updates via SSE; REST poll only as a fallback */
-    function renderApprovals(a){const stack=document.getElementById('approvalStack');stack.innerHTML=(a||[]).map(x=>\`<div class="approval" data-id="\${x.id}"><div class="approval-head"><span>Approval required</span><span class="muted">shell command</span></div><pre class="approval-command mono">\${esc(x.cmd)}</pre><div class="approval-actions"><button data-ok="1" data-all="0">Once</button><button class="warn" data-ok="1" data-all="1">All session</button><button class="danger" data-ok="0" data-all="0">Deny</button></div></div>\`).join('')}
-    async function pollApprovals(){try{renderApprovals(await api('/api/approvals')||[])}catch{}}
-    try{const es=new EventSource('/api/approvals/stream');es.addEventListener('approvals',e=>{try{renderApprovals(JSON.parse(e.data))}catch{}})}catch{setInterval(pollApprovals,1000)}
+    /* approvals */
+    async function pollApprovals(){try{const a=await api('/api/approvals');const stack=document.getElementById('approvalStack');stack.innerHTML=(a||[]).map(x=>\`<div class="approval" data-id="\${x.id}"><div class="approval-head"><span>Approval required</span><span class="muted">shell command</span></div><pre class="approval-command mono">\${esc(x.cmd)}</pre><div class="approval-actions"><button data-ok="1" data-all="0">Once</button><button class="warn" data-ok="1" data-all="1">All session</button><button class="danger" data-ok="0" data-all="0">Deny</button></div></div>\`).join('')}catch{}}
     document.getElementById('approvalStack').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const card=b.closest('.approval');await api('/api/approve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(card.dataset.id),ok:b.dataset.ok==='1',all:b.dataset.all==='1'})});pollApprovals()};
+    setInterval(pollApprovals,1000);
     /* mcp drawer */
     document.getElementById('mcpToggle').onclick=()=>document.getElementById('mcpDrawer').classList.toggle('hidden');
     document.getElementById('mcpClose').onclick=()=>document.getElementById('mcpDrawer').classList.add('hidden');
+    document.getElementById('provCfg').onclick=()=>{const d=document.getElementById('provDrawer');d.classList.toggle('hidden');if(!d.classList.contains('hidden')){const p=(providers||[]).find(x=>x.id==='custom');if(p){document.getElementById('pName').value=p.name||'';document.getElementById('pModel').value=p.model||''}}};
+    document.getElementById('provClose').onclick=()=>document.getElementById('provDrawer').classList.add('hidden');
+    document.getElementById('pFetch').onclick=async()=>{const u=document.getElementById('pUrl').value.trim(),k=document.getElementById('pKey').value.trim();if(!u){document.getElementById('pMsg').textContent='base URL required';return}document.getElementById('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});document.getElementById('pModelList').innerHTML=(r.models||[]).map(m=>\`<option value="\${esc(m)}">\`).join('');document.getElementById('pMsg').textContent=r.error||(r.models?.length?r.models.length+' models':'none found')};
+    document.getElementById('pSave').onclick=async()=>{const body={id:'custom',name:document.getElementById('pName').value.trim(),baseUrl:document.getElementById('pUrl').value.trim(),model:document.getElementById('pModel').value.trim()};const k=document.getElementById('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.getElementById('pMsg').textContent=r.error||'saved';if(!r.error){document.getElementById('provDrawer').classList.add('hidden');getState()}};
     document.getElementById('mType').onchange=e=>{const http=e.target.value==='http';document.getElementById('mCmd').classList.toggle('hidden',http);document.getElementById('mCmdLabel').classList.toggle('hidden',http);document.getElementById('mUrl').classList.toggle('hidden',!http);document.getElementById('mUrlLabel').classList.toggle('hidden',!http)};
     document.getElementById('mAdd').onclick=async()=>{const type=document.getElementById('mType').value,name=document.getElementById('mName').value.trim(),raw=document.getElementById('mEnv').value.trim();let kv={};if(raw){try{kv=JSON.parse(raw)}catch{document.getElementById('mMsg').textContent='bad JSON';return}}const body={name,transport:type};if(type==='http'){body.url=document.getElementById('mUrl').value.trim();body.headers=kv}else{const p=document.getElementById('mCmd').value.trim().split(/\\s+/).filter(Boolean);body.command=p.shift();body.args=p;body.env=kv}const r=await api('/api/mcp/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.getElementById('mMsg').textContent=r.error||r.warning||'Connected';getState()};
     document.getElementById('mcpList').addEventListener('click',async e=>{const b=e.target.closest('[data-rm]');if(!b)return;const s=await api('/api/state');const name=s.mcp?.[Number(b.dataset.rm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});

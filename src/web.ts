@@ -45,6 +45,8 @@ export interface WebControl {
   getState(): WebState;
   setMode(mode: "act" | "plan"): void;
   setProvider(id: string): Promise<{ ok: boolean; error?: string }>;
+  configureProvider?(input: { id?: string; name?: string; baseUrl?: string; apiKey?: string; model?: string; contextWindow?: number }): Promise<{ ok: boolean; error?: string }>;
+  listProviderModels?(baseUrl: string, apiKey?: string): Promise<{ models: string[]; error?: string }>;
   addMcp(input: McpAddInput): Promise<{ ok: boolean; error?: string }>;
   removeMcp(name: string): Promise<{ ok: boolean; error?: string }>;
   getDiff?(): Promise<{ diff?: string; error?: string }>;
@@ -209,6 +211,14 @@ export function startWebServer(opts: {
         const { id } = await readBody();
         if (!id) return json(400, { error: "id required" });
         return json(200, await ctl.setProvider(String(id)));
+      }
+      if (req.method === "POST" && url.pathname === "/api/provider/configure" && ctl?.configureProvider) {
+        return json(200, await ctl.configureProvider(await readBody()));
+      }
+      if (req.method === "POST" && url.pathname === "/api/provider/models" && ctl?.listProviderModels) {
+        const { baseUrl, apiKey } = await readBody();
+        if (!baseUrl || !String(baseUrl).trim()) return json(400, { error: "baseUrl required" });
+        return json(200, await ctl.listProviderModels(String(baseUrl).trim(), apiKey ? String(apiKey) : undefined));
       }
       if (req.method === "POST" && url.pathname === "/api/mcp/add" && ctl) {
         const input = await readBody();
