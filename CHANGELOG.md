@@ -3,6 +3,18 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.27] — 2026-12-06
+
+### Added
+- Web dashboard: configure providers from the UI — new "Provider settings" drawer (model pill / palette command) edits name, base URL, API key, and model for `custom`, `colibri`, and `vision` providers, with a "Fetch models" helper that queries the endpoint's `/models` (and Ollama's `/api/tags`)
+- New `colibri` provider slot for remote colibri/llama.cpp servers and a `vision` provider slot for image-capable endpoints (OpenAI-compatible, key optional, configured via settings)
+- New `generate_image` tool: text-to-image via Pollinations (free, no API key), saves into the workspace
+- Mobile-responsive dashboard redesign: sessions sidebar and session rail become slide-over sheets on narrow screens, Ctrl+K command palette with chat search, session titles, skill upload, context-usage bar
+- `POST /api/provider/configure` and `/api/provider/models` endpoints
+
+### Fixed
+- Web auth magic link (`?token=`) now always refreshes the session cookie — a stale cookie previously blocked re-login on other devices
+
 ## [v0.6.26] — 2026-12-06
 
 ### Added
