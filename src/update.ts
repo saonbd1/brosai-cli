@@ -124,13 +124,18 @@ async function downloadWithProgress(url: string): Promise<Buffer> {
 
 /**
  * Windows can't overwrite a running exe. Download to <exe>.new, then spawn a
- * detached helper that waits for this process to exit and swaps the files —
- * retrying for ~90s in case another brosai instance still holds the exe.
+ * detached helper that retries the swap until the exe is unlocked — a killed
+ * or closed brosai releases the lock immediately, so force-close works too.
+ * Retries for ~15min so the user can close brosai whenever convenient, then
+ * relaunches (default: `brosai web`).
  */
 function scheduleWindowsSwap(target: string, tag: string, relaunch: { args: string[]; cwd: string }): void {
   const cmdPath = `${target}.update.cmd`;
-  // Args after "update" (usually none) are forwarded to the relaunched shell.
-  const argStr = relaunch.args.map((a) => `"${a.replace(/"/g, "")}"`).join(" ");
+  // Args after "update" (usually none) are forwarded to the relaunched shell;
+  // bare `brosai update` reopens the web dashboard.
+  const argStr = relaunch.args.length
+    ? relaunch.args.map((a) => `"${a.replace(/"/g, "")}"`).join(" ")
+    : "web";
   const script = [
     "@echo off",
     "setlocal",
@@ -140,19 +145,13 @@ function scheduleWindowsSwap(target: string, tag: string, relaunch: { args: stri
     `set "CWD=${relaunch.cwd}"`,
     `set "ARGS=${argStr}"`,
     `echo %DATE% %TIME% updater started for brosai v${tag} >> "%LOG%"`,
-    ":waitpid",
-    `tasklist /FI "PID eq ${process.pid}" /NH 2>nul | find "${process.pid}" >nul`,
-    "if errorlevel 1 goto waitdone",
-    "timeout /t 1 /nobreak >nul",
-    "goto waitpid",
-    ":waitdone",
     "set TRY=0",
     ":retry",
     'move /y "%NEW%" "%TARGET%" >>"%LOG%" 2>&1',
     "if not errorlevel 1 goto ok",
     "set /a TRY+=1",
-    "if %TRY% GEQ 90 goto fail",
-    "timeout /t 1 /nobreak >nul",
+    "if %TRY% GEQ 450 goto fail",
+    "timeout /t 2 /nobreak >nul",
     "goto retry",
     ":ok",
     `echo %DATE% %TIME% updated to v${tag} >> "%LOG%"`,
@@ -160,7 +159,7 @@ function scheduleWindowsSwap(target: string, tag: string, relaunch: { args: stri
     'del "%~f0" >nul 2>&1',
     "exit /b 0",
     ":fail",
-    'echo %DATE% %TIME% FAILED - target still in use; rename "%NEW%" manually >> "%LOG%"',
+    'echo %DATE% %TIME% FAILED - brosai still running; rename "%NEW%" manually >> "%LOG%"',
     'del "%~f0" >nul 2>&1',
     "",
   ].join("\r\n");
