@@ -24,6 +24,7 @@ export const PROVIDERS: ProviderDef[] = [
   { id: "ollama", name: "Ollama (local/LM Studio)", api: "openai-compat", apiKeyEnv: [], baseUrl: "http://localhost:11434/v1", models: [], noKey: true },
   { id: "custom", name: "Custom (OpenAI-compatible)", api: "openai-compat", apiKeyEnv: ["BROSAI_API_KEY", "CUSTOM_API_KEY"], models: [] },
   { id: "colibri", name: "Colibri (remote GPU)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
+  { id: "vision", name: "Vision (Qwen3-VL)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
 ];
 
 export function getProvider(id: string): ProviderDef | undefined {
