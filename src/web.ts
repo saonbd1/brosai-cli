@@ -126,8 +126,9 @@ export function startWebServer(opts: {
         res.end(JSON.stringify({ error: "unauthorized" }));
         return;
       }
-      // Token via query param on a page load: persist as cookie and strip it from the URL
-      if (req.method === "GET" && url.pathname === "/" && url.searchParams.get("token") && !cookieToken) {
+      // Token via query param on a page load: persist as cookie and strip it from the URL.
+      // Always redirect — a stale cookie must be overwritten, not kept.
+      if (req.method === "GET" && url.pathname === "/" && url.searchParams.get("token")) {
         res.writeHead(302, {
           location: url.pathname,
           "set-cookie": `brosai_token=${encodeURIComponent(WEB_TOKEN)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`,
