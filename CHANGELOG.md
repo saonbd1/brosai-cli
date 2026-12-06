@@ -3,6 +3,16 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.25] — 2026-12-06
+
+### Fixed
+- Runaway mid-turn compaction that burned tokens on large-context models: `guessContextWindow` fell back to 32K for `qwen-3.8-27b` (real 64K), `gpt-oss-120b` (real 128K), and OpenRouter nemotron/gemma models (256K–1M), so history crossed the 80% budget early and every step paid for a summarize call plus a cache-busting history rewrite
+- "compacting context" status now only appears when history is actually over budget (previously printed every step)
+- Mid-turn compaction runs at most once per turn — a tail-dominated history can't be shrunk by re-summarizing
+
+### Added
+- Per-provider `contextWindow` setting in `~/.brosai/config.json` overrides the built-in window guess (flag `--context-window` / `BROSAI_CONTEXT_WINDOW` still take precedence)
+
 ## [v0.6.24] — 2026-12-05
 
 ### Fixed
