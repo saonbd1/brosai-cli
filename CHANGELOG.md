@@ -3,6 +3,12 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.26] — 2026-12-06
+
+### Added
+- Lazy MCP tool loading: servers with more than 12 tools no longer send their full schema list on every request. The model uses `mcp_list` to see servers and `mcp_activate <name>` to expose a server's tools as `mcp__<server>__<tool>` for the rest of the session — large integrations (e.g. Telegram's ~180 tools) now cost a few hundred tokens per step instead of tens of thousands
+- `mcp_list` now reports per-server tool counts and activation state; `mcp_add` notes when activation is needed
+
 ## [v0.6.25] — 2026-12-06
 
 ### Fixed
