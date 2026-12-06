@@ -23,6 +23,7 @@ export const PROVIDERS: ProviderDef[] = [
   { id: "groq", name: "Groq", api: "openai-compat", apiKeyEnv: ["GROQ_API_KEY"], baseUrl: "https://api.groq.com/openai/v1", models: ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"] },
   { id: "ollama", name: "Ollama (local/LM Studio)", api: "openai-compat", apiKeyEnv: [], baseUrl: "http://localhost:11434/v1", models: [], noKey: true },
   { id: "custom", name: "Custom (OpenAI-compatible)", api: "openai-compat", apiKeyEnv: ["BROSAI_API_KEY", "CUSTOM_API_KEY"], models: [] },
+  { id: "colibri", name: "Colibri (remote GPU)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
 ];
 
 export function getProvider(id: string): ProviderDef | undefined {

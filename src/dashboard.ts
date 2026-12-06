@@ -109,15 +109,16 @@ export const DASHBOARD_HTML = `<!doctype html>
     </div>
   </div>
   <div class="drawer hidden" id="provDrawer">
-    <div class="drawer-head"><strong>Custom provider</strong><button class="icon-btn" id="provClose">Close</button></div>
+    <div class="drawer-head"><strong>Provider settings</strong><button class="icon-btn" id="provClose">Close</button></div>
     <div class="mcp-form" style="grid-template-columns:100px 1fr">
+      <label>Provider</label><select id="pProvider"><option value="custom">custom</option><option value="colibri">colibri</option></select>
       <label>Name</label><input id="pName" placeholder="Colibri">
       <label>Base URL</label><input id="pUrl" placeholder="http://localhost:8000/v1">
       <label>API key</label><input id="pKey" type="password" placeholder="leave blank to keep">
       <label>Model</label><input id="pModel" list="pModelList" placeholder="model id" autocomplete="off"><datalist id="pModelList"></datalist>
       <label></label><div><button class="icon-btn" id="pFetch">Fetch models</button> <button class="icon-btn" id="pSave">Save &amp; use</button> <span class="muted" id="pMsg"></span></div>
     </div>
-    <div class="muted" style="margin-top:8px">Saves to the "custom" provider and switches to it.</div>
+    <div class="muted" style="margin-top:8px">Saves provider settings and switches to it. "colibri" is for a remote colibri/llama.cpp server.</div>
   </div>
   <div class="overlay hidden" id="diffOverlay">
     <div class="overlay-card">
@@ -241,10 +242,12 @@ export const DASHBOARD_HTML = `<!doctype html>
     /* mcp drawer */
     document.getElementById('mcpToggle').onclick=()=>document.getElementById('mcpDrawer').classList.toggle('hidden');
     document.getElementById('mcpClose').onclick=()=>document.getElementById('mcpDrawer').classList.add('hidden');
-    document.getElementById('provCfg').onclick=()=>{const d=document.getElementById('provDrawer');d.classList.toggle('hidden');if(!d.classList.contains('hidden')){const p=(providers||[]).find(x=>x.id==='custom');if(p){document.getElementById('pName').value=p.name||'';document.getElementById('pModel').value=p.model||''}}};
+    const fillProv=()=>{const id=document.getElementById('pProvider').value,p=(providers||[]).find(x=>x.id===id);document.getElementById('pName').value=p?.name||'';document.getElementById('pModel').value=p?.model||'';document.getElementById('pMsg').textContent=''};
+    document.getElementById('provCfg').onclick=()=>{const d=document.getElementById('provDrawer');d.classList.toggle('hidden');if(!d.classList.contains('hidden'))fillProv()};
+    document.getElementById('pProvider').onchange=fillProv;
     document.getElementById('provClose').onclick=()=>document.getElementById('provDrawer').classList.add('hidden');
     document.getElementById('pFetch').onclick=async()=>{const u=document.getElementById('pUrl').value.trim(),k=document.getElementById('pKey').value.trim();if(!u){document.getElementById('pMsg').textContent='base URL required';return}document.getElementById('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});document.getElementById('pModelList').innerHTML=(r.models||[]).map(m=>\`<option value="\${esc(m)}">\`).join('');document.getElementById('pMsg').textContent=r.error||(r.models?.length?r.models.length+' models':'none found')};
-    document.getElementById('pSave').onclick=async()=>{const body={id:'custom',name:document.getElementById('pName').value.trim(),baseUrl:document.getElementById('pUrl').value.trim(),model:document.getElementById('pModel').value.trim()};const k=document.getElementById('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.getElementById('pMsg').textContent=r.error||'saved';if(!r.error){document.getElementById('provDrawer').classList.add('hidden');getState()}};
+    document.getElementById('pSave').onclick=async()=>{const body={id:document.getElementById('pProvider').value,name:document.getElementById('pName').value.trim(),baseUrl:document.getElementById('pUrl').value.trim(),model:document.getElementById('pModel').value.trim()};const k=document.getElementById('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.getElementById('pMsg').textContent=r.error||'saved';if(!r.error){document.getElementById('provDrawer').classList.add('hidden');getState()}};
     document.getElementById('mType').onchange=e=>{const http=e.target.value==='http';document.getElementById('mCmd').classList.toggle('hidden',http);document.getElementById('mCmdLabel').classList.toggle('hidden',http);document.getElementById('mUrl').classList.toggle('hidden',!http);document.getElementById('mUrlLabel').classList.toggle('hidden',!http)};
     document.getElementById('mAdd').onclick=async()=>{const type=document.getElementById('mType').value,name=document.getElementById('mName').value.trim(),raw=document.getElementById('mEnv').value.trim();let kv={};if(raw){try{kv=JSON.parse(raw)}catch{document.getElementById('mMsg').textContent='bad JSON';return}}const body={name,transport:type};if(type==='http'){body.url=document.getElementById('mUrl').value.trim();body.headers=kv}else{const p=document.getElementById('mCmd').value.trim().split(/\\s+/).filter(Boolean);body.command=p.shift();body.args=p;body.env=kv}const r=await api('/api/mcp/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});document.getElementById('mMsg').textContent=r.error||r.warning||'Connected';getState()};
     document.getElementById('mcpList').addEventListener('click',async e=>{const b=e.target.closest('[data-rm]');if(!b)return;const s=await api('/api/state');const name=s.mcp?.[Number(b.dataset.rm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
