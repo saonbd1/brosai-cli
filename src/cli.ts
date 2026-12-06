@@ -626,10 +626,10 @@ function guessContextWindow(providerId: string, model: string): number {
 
 const GREETING_RE = /^\s*(hi+|hello+|hey+|yo|hiya|howdy|sup|greetings?|good\s+(morning|afternoon|evening|day))[!.,\s]*$/i;
 const CANNED_GREETING = [
-  "Hey! What can I help you with?",
-  "Hi there — what are we working on?",
-  "Hello! Ready when you are.",
-  "Hey! Ask me anything or give me a task.",
+  "Hey! BrosAI at your service — what are we building today?",
+  "Hi there! Your personal AI pair programmer, reporting for duty. What's the mission?",
+  "Hello! BrosAI online — ask me anything, or just tell me what to break.",
+  "Hey hey! Fresh session, zero baggage. What should we ship?",
 ];
 
 function cannedGreeting(): string {
