@@ -612,7 +612,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "generate_image",
-    description: "Generate an image from a text prompt using Pollinations (free, no API key). Saves the image into the workspace and returns its path. Takes ~10-60s.",
+    description: "Generate an image from a text prompt using Pollinations (free, no API key). Saves the image into the workspace and returns its path. To display it in the chat, embed it in your reply as ![description](/api/file?path=<workspace-relative-path>). Takes ~10-60s.",
     parameters: {
       type: "object",
       properties: {
@@ -645,7 +645,8 @@ export const TOOLS: ToolDef[] = [
         mkdirSync(dirname(p), { recursive: true });
         writeFileSync(p, buf);
         invalidateFileListCache();
-        return { ok: true, output: `Generated ${relative(ctx.cwd, p)} (${Math.round(buf.length / 1024)}KB, ${w}x${h})` };
+        const urlPath = rel.replace(/\\/g, "/");
+        return { ok: true, output: `Generated ${relative(ctx.cwd, p)} (${Math.round(buf.length / 1024)}KB, ${w}x${h}) — embed in reply as: ![${slug}](/api/file?path=${encodeURIComponent(urlPath)})` };
       } catch (e) {
         return { ok: false, output: `generate_image failed: ${e instanceof Error ? e.message : String(e)}` };
       }

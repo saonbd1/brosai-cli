@@ -96,6 +96,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     @keyframes blink{50%{opacity:0}}
     .assistant-content .code{display:block;background:var(--code);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin:9px 0;overflow-x:auto;font-family:var(--mono);font-size:11.5px;line-height:19px;white-space:pre;color:#c9d1d9}
     .assistant-content .ic{background:#1a2438;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:11.5px;color:var(--fg2)}
+    .assistant-content .chat-img{display:block;max-width:100%;max-height:420px;border:1px solid var(--line2);border-radius:9px;margin:8px 0;background:var(--card)}
     .assistant-content .md-h{font-weight:600;color:var(--text);margin:12px 0 4px}
     .assistant-content .md-li{padding-left:14px}
     .assistant-content strong{color:var(--text);font-weight:600}
@@ -557,6 +558,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       const blocks=[];let s=esc(src);
       s=s.replace(/\`\`\`[\\w-]*\\n?([\\s\\S]*?)(?:\`\`\`|$)/g,(m,c)=>{blocks.push('<pre class="code">'+c.replace(/\\n$/,'')+'</pre>');return '\\u0000B'+(blocks.length-1)+'\\u0000'});
       s=s.replace(/\`([^\`\\n]+)\`/g,'<code class="ic">$1</code>');
+      s=s.replace(/!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)/g,'<img class="chat-img" src="$2" alt="$1" loading="lazy">');
       s=s.replace(/\\*\\*([^*]+)\\*\\*/g,'<strong>$1</strong>');
       s=s.replace(/(^|[\\s(])\\*([^*\\n]+)\\*/g,'$1<em>$2</em>');
       s=s.replace(/^#{1,4}\\s+(.*)$/gm,'<div class="md-h">$1</div>');

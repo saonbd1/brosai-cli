@@ -1,4 +1,6 @@
 import { createServer, type Server } from "node:http";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { extname, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 
 export interface WebApproval {
@@ -146,6 +148,18 @@ export function startWebServer(opts: {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/ping") return json(200, { ok: true });
+      if (req.method === "GET" && url.pathname === "/api/file") {
+        const rel = url.searchParams.get("path") ?? "";
+        const cwd = ctl?.getState?.().cwd;
+        const root = cwd ? resolve(cwd) : "";
+        const abs = rel && root ? resolve(root, rel) : "";
+        const mime = ({ ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml" } as Record<string, string>)[extname(abs).toLowerCase()];
+        const inside = abs && root && (abs === root || abs.startsWith(root + sep));
+        if (!inside || !mime || !existsSync(abs) || !statSync(abs).isFile()) return json(404, { error: "not found" });
+        res.writeHead(200, { "content-type": mime, "cache-control": "no-cache" });
+        createReadStream(abs).pipe(res);
+        return;
+      }
       if (req.method === "GET" && url.pathname === "/api/approvals") {
         return json(200, approvalList());
       }
