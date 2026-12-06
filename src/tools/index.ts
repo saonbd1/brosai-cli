@@ -611,6 +611,47 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "generate_image",
+    description: "Generate an image from a text prompt using Pollinations (free, no API key). Saves the image into the workspace and returns its path. Takes ~10-60s.",
+    parameters: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "Image description" },
+        path: { type: "string", description: "Output path relative to workspace (default: generated/<slug>.jpg)" },
+        width: { type: "integer", description: "Width in px (default 1024, max 2048)" },
+        height: { type: "integer", description: "Height in px (default 1024, max 2048)" },
+      },
+      required: ["prompt"],
+      additionalProperties: false,
+    },
+    async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      const prompt = String(args.prompt ?? "").trim();
+      if (!prompt) return { ok: false, output: "generate_image requires a prompt" };
+      const w = Math.min(Math.max(256, Number(args.width) || 1024), 2048);
+      const h = Math.min(Math.max(256, Number(args.height) || 1024), 2048);
+      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true&model=flux`;
+      try {
+        const signals = [AbortSignal.timeout(180_000)];
+        if (ctx.signal) signals.push(ctx.signal);
+        const res = await fetch(url, { signal: AbortSignal.any(signals), redirect: "follow" });
+        if (!res.ok) return { ok: false, output: `image API HTTP ${res.status}` };
+        const ct = res.headers.get("content-type") ?? "";
+        if (!ct.startsWith("image/")) return { ok: false, output: `unexpected content-type from image API: ${ct || "none"}` };
+        const buf = Buffer.from(await res.arrayBuffer());
+        const ext = ct.includes("png") ? ".png" : ct.includes("webp") ? ".webp" : ".jpg";
+        const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "image";
+        const rel = args.path ? String(args.path) : `generated/${slug}-${Date.now().toString(36)}${ext}`;
+        const p = safePath(ctx, rel);
+        mkdirSync(dirname(p), { recursive: true });
+        writeFileSync(p, buf);
+        invalidateFileListCache();
+        return { ok: true, output: `Generated ${relative(ctx.cwd, p)} (${Math.round(buf.length / 1024)}KB, ${w}x${h})` };
+      } catch (e) {
+        return { ok: false, output: `generate_image failed: ${e instanceof Error ? e.message : String(e)}` };
+      }
+    },
+  },
+  {
     name: "apply_patch",
     description: "Apply a Codex-style patch to files in the workspace. Format:\n*** Begin Patch\n*** Add File: path\n+line\n*** Update File: path\n@@ optional context\n context_line\n-old_line\n+new_line\n*** Delete File: path\n*** Move to: newpath (after Update File)\n*** End Patch",
     parameters: {
