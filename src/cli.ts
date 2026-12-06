@@ -624,9 +624,37 @@ function guessContextWindow(providerId: string, model: string): number {
   return 32_768;
 }
 
+const GREETING_RE = /^\s*(hi+|hello+|hey+|yo|hiya|howdy|sup|greetings?|good\s+(morning|afternoon|evening|day))[!.,\s]*$/i;
+const CANNED_GREETING = [
+  "Hey! What can I help you with?",
+  "Hi there — what are we working on?",
+  "Hello! Ready when you are.",
+  "Hey! Ask me anything or give me a task.",
+];
+
+function cannedGreeting(): string {
+  return CANNED_GREETING[Math.floor(Math.random() * CANNED_GREETING.length)];
+}
+
 async function runTurn(session: Session, prompt: string, opts: CliOpts, extraImages: string[] = [], hooks?: { events?: AgentEvents; signal?: AbortSignal }): Promise<string> {
   const images = [...(opts.images ?? []), ...extraImages];
   const events = hooks?.events ?? makeEvents(session, opts.json, opts.raw);
+  // Pure greetings skip the model entirely — instant canned reply, still
+  // recorded in history so context stays coherent.
+  if (!images.length && session.provider && GREETING_RE.test(prompt)) {
+    const reply = cannedGreeting();
+    session.history.push({ role: "user", content: prompt });
+    session.history.push({ role: "assistant", content: reply });
+    events.onText?.(reply);
+    session.sessionFile = saveSession({
+      file: session.sessionFile,
+      provider: session.provider.def.id,
+      model: session.provider.model,
+      cwd: session.cwd,
+      history: session.history,
+    });
+    return reply;
+  }
   // Keep session cwd/mode in sync — /mode and cwd changes mutate opts, not session.
   session.cwd = opts.cwd;
   session.mode = opts.mode;
