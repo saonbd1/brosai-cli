@@ -18,7 +18,7 @@ import { saveSession, loadSession, listSessions } from "./session.ts";
 import { undoCheckpoint, listCheckpoints, workspaceDiff } from "./checkpoint.ts";
 import { isAllowlisted, isReadOnlyCommand, addAllowedCommand, removeAllowedCommand, allowedCommands } from "./allow.ts";
 import type { ChatMessage } from "./providers/index.ts";
-import { runRuntimeTurn, sideProvider, PLAN_PROMPT, type SessionState } from "./runtime.ts";
+import { runRuntimeTurn, sideProvider, PLAN_PROMPT, MCP_LAZY_MIN_TOOLS, type SessionState } from "./runtime.ts";
 import { telegramToolDefs, runTelegramBot, pairChat, saveTelegramConfig, clearTelegramConfig, telegramSettings, verifyToken, sendText } from "./telegram.ts";
 import { listSkills, getSkill, saveSkill, removeSkill, readSkillFile, projectSkillsDir, globalSkillsDir } from "./skills.ts";
 
@@ -476,7 +476,19 @@ async function telegramCmd(args: string[]): Promise<void> {
     return r;
   };
   session.mcpCtl = {
-    list: () => Object.entries(listMcpServers()).map(([name, s]) => ({ name, transport: s.url ? "http" : "stdio" })),
+    list: () => Object.entries(listMcpServers()).map(([name, s]) => ({
+      name,
+      transport: s.url ? "http" : "stdio",
+      tools: (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length,
+      activated: (session.mcpActivated?.has(name) ?? false) || (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length <= MCP_LAZY_MIN_TOOLS,
+    })),
+    activate: (name) => {
+      const defs = (session.mcpDefs ?? []).filter((d) => d.mcpServer === name);
+      if (!defs.length) return { ok: false, error: `no MCP server named "${name}" with connected tools (check mcp_list)` };
+      session.mcpActivated ??= new Set();
+      session.mcpActivated.add(name);
+      return { ok: true, tools: defs.map((d) => ({ name: d.name, description: d.description.replace(/^\[MCP:[^\]]+\]\s*/, "") })) };
+    },
     add: async (name, cfg) => {
       try {
         addMcpServer(name, cfg);
@@ -558,6 +570,7 @@ interface Session {
   todos: TodoItem[];
   mcpDefs?: ToolDef[];
   mcpCtl?: ToolContext["mcp"];
+  mcpActivated?: Set<string>;
   pendingImages?: string[];
 }
 
@@ -1053,7 +1066,19 @@ async function main(): Promise<void> {
     return r;
   };
   session.mcpCtl = {
-    list: () => Object.entries(listMcpServers()).map(([name, s]) => ({ name, transport: s.url ? "http" : "stdio" })),
+    list: () => Object.entries(listMcpServers()).map(([name, s]) => ({
+      name,
+      transport: s.url ? "http" : "stdio",
+      tools: (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length,
+      activated: (session.mcpActivated?.has(name) ?? false) || (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length <= MCP_LAZY_MIN_TOOLS,
+    })),
+    activate: (name) => {
+      const defs = (session.mcpDefs ?? []).filter((d) => d.mcpServer === name);
+      if (!defs.length) return { ok: false, error: `no MCP server named "${name}" with connected tools (check mcp_list)` };
+      session.mcpActivated ??= new Set();
+      session.mcpActivated.add(name);
+      return { ok: true, tools: defs.map((d) => ({ name: d.name, description: d.description.replace(/^\[MCP:[^\]]+\]\s*/, "") })) };
+    },
     add: async (name, cfg) => {
       try {
         addMcpServer(name, cfg);

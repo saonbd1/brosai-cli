@@ -13,6 +13,8 @@ export interface ToolDef {
   description: string;
   parameters: Record<string, unknown>;
   execute: (args: any, ctx: ToolContext) => Promise<ToolResult>;
+  /** Set on MCP-bridged tools: the config name of the server that owns them. */
+  mcpServer?: string;
 }
 
 export interface ToolContext {
@@ -25,9 +27,11 @@ export interface ToolContext {
   subagent?: (prompt: string, readOnly: boolean) => Promise<string>;
   /** MCP server management with hot-reload. Present in act mode on hosts that support it. */
   mcp?: {
-    list(): { name: string; transport: string }[];
+    list(): { name: string; transport: string; tools: number; activated: boolean }[];
     add(name: string, cfg: { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }): Promise<{ ok: boolean; error?: string; tools?: number }>;
     remove(name: string): Promise<{ ok: boolean; error?: string }>;
+    /** Expose a lazy server's tool defs for the rest of the session. */
+    activate(name: string): { ok: boolean; error?: string; tools?: { name: string; description: string }[] };
   };
   /** Aborts long-running tools (shell, fetch) when the user cancels. */
   signal?: AbortSignal;
@@ -780,7 +784,12 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
     async execute(_args: any, ctx: ToolContext): Promise<ToolResult> {
       if (!ctx.mcp) return { ok: false, output: "MCP management is not available in this context" };
       const list = ctx.mcp.list();
-      return { ok: true, output: list.length ? list.map((s) => `${s.name} (${s.transport})`).join("\n") : "No MCP servers configured" };
+      return {
+        ok: true,
+        output: list.length
+          ? list.map((s) => `${s.name} (${s.transport}, ${s.tools} tools${s.activated ? "" : ", not activated — use mcp_activate"})`).join("\n")
+          : "No MCP servers configured",
+      };
     },
   },
   {
@@ -816,7 +825,7 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
       if (ctx.approve && !(await ctx.approve(desc))) return { ok: false, output: "Denied by user" };
       const r = await ctx.mcp.add(name, cfg);
       if (!r.ok) return { ok: false, output: r.error ?? "failed to add MCP server" };
-      return { ok: true, output: `MCP server "${name}" connected — ${r.tools ?? 0} tool(s) now available as mcp__${name}__*` };
+      return { ok: true, output: `MCP server "${name}" connected — ${r.tools ?? 0} tool(s) available as mcp__${name}__* (call mcp_activate "${name}" first if they don't appear)` };
     },
   },
   {
@@ -836,6 +845,29 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
       if (ctx.approve && !(await ctx.approve(desc))) return { ok: false, output: "Denied by user" };
       const r = await ctx.mcp.remove(name);
       return r.ok ? { ok: true, output: `MCP server "${name}" removed` } : { ok: false, output: r.error ?? "failed to remove" };
+    },
+  },
+  {
+    name: "mcp_activate",
+    description: "Load an MCP server's tools into the active toolset for the rest of this session. Servers with many tools stay hidden until activated (their schemas would cost tokens on every step). After activation its tools can be called directly as mcp__<server>__<tool>. Use mcp_list to see server names.",
+    parameters: {
+      type: "object",
+      properties: { server: { type: "string", description: "MCP server name, exactly as shown by mcp_list" } },
+      required: ["server"],
+      additionalProperties: false,
+    },
+    async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      if (!ctx.mcp) return { ok: false, output: "MCP management is not available in this context" };
+      const name = String(args.server ?? "").trim();
+      if (!name) return { ok: false, output: "mcp_activate requires a server name" };
+      const r = ctx.mcp.activate(name);
+      if (!r.ok) return { ok: false, output: r.error ?? "failed to activate" };
+      const tools = r.tools ?? [];
+      const listing = tools.slice(0, 60).map((t) => `- ${t.name}: ${t.description}`).join("\n");
+      return {
+        ok: true,
+        output: `Activated "${name}" — ${tools.length} tool(s) now available:\n${listing}${tools.length > 60 ? `\n…[${tools.length - 60} more]` : ""}`,
+      };
     },
   },
 ];

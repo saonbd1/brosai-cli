@@ -288,6 +288,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
         name: toolName,
         description: `[MCP:${name}] ${t.description ?? t.name}`,
         parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
+        mcpServer: name,
         execute: async (args: any, ctx: any): Promise<ToolResult> => {
           const argObj = args && typeof args === "object" ? args : {};
           if (ctx.approve) {

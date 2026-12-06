@@ -22,6 +22,18 @@ export const SUBAGENT_EXPLORE_PROMPT = `You are a read-only exploration sub-agen
 
 export const READONLY_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "todo_write", "load_skill"]);
 
+/** MCP servers with at most this many tools stay always-on; bigger ones need mcp_activate. */
+export const MCP_LAZY_MIN_TOOLS = 12;
+
+/** MCP defs visible to the model: non-MCP defs and small servers always; large servers only once activated. */
+export function visibleMcpDefs(session: SessionState): ToolDef[] {
+  const defs = session.mcpDefs ?? [];
+  const counts = new Map<string, number>();
+  for (const d of defs) if (d.mcpServer) counts.set(d.mcpServer, (counts.get(d.mcpServer) ?? 0) + 1);
+  const activated = session.mcpActivated ?? new Set<string>();
+  return defs.filter((d) => !d.mcpServer || (counts.get(d.mcpServer) ?? 0) <= MCP_LAZY_MIN_TOOLS || activated.has(d.mcpServer));
+}
+
 /** Provider to use for side work (compaction summaries, read-only sub-agents): the configured fastModel when set, else the main provider. */
 export function sideProvider(provider: ResolvedProvider): ResolvedProvider {
   return provider.fastModel && provider.fastModel !== provider.model ? { ...provider, model: provider.fastModel } : provider;
@@ -40,6 +52,8 @@ export interface SessionState {
   todos: TodoItem[];
   mcpDefs?: ToolDef[];
   mcpCtl?: ToolContext["mcp"];
+  /** MCP servers whose tool schemas are exposed this session (lazy loading). */
+  mcpActivated?: Set<string>;
   /** JSONL run-log file for this session (created on first turn). */
   logFile?: string;
 }
@@ -96,7 +110,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
 
   const allDefs = () => session.mode === "plan"
     ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
-    : [...TOOLS, ...MCP_MANAGE_TOOLS, ...(session.mcpDefs ?? [])];
+    : [...TOOLS, ...MCP_MANAGE_TOOLS, ...visibleMcpDefs(session)];
 
   let result;
   try {
