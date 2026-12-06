@@ -45,6 +45,12 @@
     .session.active{background:#1c2743;color:var(--text);box-shadow:inset 0 0 0 1px #2c3d5c}
     .session .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .session .n{flex:0 0 auto;font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+    .session-row{position:relative;display:flex;align-items:center;gap:2px}
+    .session-row .session{flex:1 1 auto;min-width:0}
+    .sdel{flex:0 0 auto;width:22px;height:22px;border-radius:5px;display:none;place-items:center;color:var(--dim);font-size:13px;line-height:1}
+    .session-row:hover .sdel,.sdel:focus-visible{display:grid}
+    .sdel:hover{background:#241114;color:#ff9c96}
+    @media(hover:none){.sdel{display:grid}}
     .ws{margin-top:auto;border:1px solid var(--line2);border-radius:9px;background:#0d1526;padding:9px 10px}
     .ws-path{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .ws-acts{display:flex;gap:6px;margin-top:9px}
@@ -616,7 +622,7 @@
     }
     function renderSessions(){
       setText('chatCount',sessions.length);
-      $('sessions').innerHTML=sessions.length?sessions.map(s=>`<button class="session ${s.file===currentFile?'active':''}" data-file="${esc(s.file)}" title="${esc(s.file)}"><span class="t">${esc(sessionLabel(s.file))}</span><span class="n">${s.turns||0}</span></button>`).join(''):'<div class="empty-note" style="padding:4px 10px">No saved sessions yet</div>';
+      $('sessions').innerHTML=sessions.length?sessions.map(s=>`<div class="session-row"><button class="session ${s.file===currentFile?'active':''}" data-file="${esc(s.file)}" title="${esc(s.file)}"><span class="t">${esc(sessionLabel(s.file))}</span><span class="n">${s.turns||0}</span></button><button class="sdel" data-del="${esc(s.file)}" title="Delete session" aria-label="Delete session">×</button></div>`).join(''):'<div class="empty-note" style="padding:4px 10px">No saved sessions yet</div>';
     }
     async function loadSessions(active){try{const r=await api('/api/sessions');sessions=r.sessions||[]}catch{sessions=[]}currentFile=active;renderSessions()}
     async function openSession(file){
@@ -628,7 +634,8 @@
       const t=$('sessionTitle');t.dataset.fixed='1';setTitle(sessionLabel(file));
       getState();
     }
-    $('sessions').onclick=e=>{const b=e.target.closest('.session');if(b)openSession(b.dataset.file)};
+    async function deleteChat(file){if(!file||!confirm('Delete this session? This cannot be undone.'))return;const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'delete',file})});if(r.error){addError(r.error);return}if(currentFile===file){currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail()}await loadSessions(currentFile);getState()}
+    $('sessions').onclick=e=>{const del=e.target.closest('[data-del]');if(del){deleteChat(del.dataset.del);return}const b=e.target.closest('.session');if(b)openSession(b.dataset.file)};
     $('newChat').onclick=async()=>{await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'new'})});currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail();renderSessions();closeSheets();input.focus()};
     /* sheets */
     const sidePanel=$('sidePanel'),railPanel=$('railPanel'),scrim=$('scrim'),app=$('app');

@@ -56,6 +56,7 @@ export interface WebControl {
   listSessions?(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number }[];
   newSession?(): void;
   loadSession?(file: string): Promise<{ ok: boolean; error?: string; history?: { role: string; content: string; images?: number }[] }>;
+  deleteSession?(file: string): Promise<{ ok: boolean; error?: string }>;
   getHistory?(): { role: string; content: string; images?: number }[];
   addImage?(data: string, name: string): Promise<{ ok: boolean; count?: number; error?: string }>;
   compact?(): Promise<{ ok: boolean; before?: number; after?: number; error?: string }>;
@@ -188,6 +189,9 @@ export function startWebServer(opts: {
         const { action, file } = await readBody();
         if (busy) return json(409, { error: "agent is busy; stop the current turn first" });
         if (action === "new") { ctl.newSession?.(); return json(200, { ok: true }); }
+        if (action === "delete" && file && ctl.deleteSession) {
+          return json(200, await ctl.deleteSession(String(file)));
+        }
         if (action === "load" && file) {
           if (!ctl.loadSession) return json(400, { error: "session loading unavailable" });
           return json(200, await ctl.loadSession(String(file)));

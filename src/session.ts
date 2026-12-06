@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, chmodSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, chmodSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { brosDir } from "./config.ts";
 import type { ChatMessage } from "./providers/index.ts";
@@ -80,6 +80,19 @@ export function saveSession(s: Omit<SavedSession, "version" | "createdAt" | "upd
   idx[file] = { file, updatedAt: now, provider: s.provider, model: s.model, cwd: s.cwd, turns: s.history.length };
   writeIndex(idx);
   return file;
+}
+
+export function deleteSession(file: string): boolean {
+  try {
+    const p = sessionFile(file);
+    if (!existsSync(p)) return false;
+    unlinkSync(p);
+    const idx = readIndex();
+    if (idx[file]) { delete idx[file]; writeIndex(idx); }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function loadSession(file?: string): SavedSession | null {

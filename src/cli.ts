@@ -14,7 +14,7 @@ import { VERSION, pendingUpdate } from "./update.ts";
 import type { WebApproval } from "./web.ts";
 import { compactHistory, estimateTokens } from "./compact.ts";
 import { MarkdownRenderer } from "./markdown.ts";
-import { saveSession, loadSession, listSessions } from "./session.ts";
+import { saveSession, loadSession, listSessions, deleteSession as deleteSessionFile } from "./session.ts";
 import { undoCheckpoint, listCheckpoints, workspaceDiff } from "./checkpoint.ts";
 import { isAllowlisted, isReadOnlyCommand, addAllowedCommand, removeAllowedCommand, allowedCommands } from "./allow.ts";
 import type { ChatMessage } from "./providers/index.ts";
@@ -1242,6 +1242,15 @@ async function main(): Promise<void> {
           .filter((m) => m.role === "user" || (m.role === "assistant" && m.content))
           .map((m) => ({ role: m.role, content: m.content ?? "", images: m.images?.length ?? 0 }));
         return { ok: true, history };
+      },
+      deleteSession: async (file: string) => {
+        try {
+          if (!deleteSessionFile(String(file))) return { ok: false, error: "session not found" };
+          if (session.sessionFile === file) { session.history = []; session.sessionFile = undefined; session.todos = []; }
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        }
       },
       addImage: async (data: string, name: string) => {
         if (!/^data:image\/(png|jpeg|gif|webp|bmp);base64,/.test(data)) {
