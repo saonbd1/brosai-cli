@@ -601,8 +601,11 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
 function guessContextWindow(providerId: string, model: string): number {
   const m = model.toLowerCase();
   if (/claude/.test(m) || providerId === "anthropic") return 200_000;
+  if (/gpt-oss/.test(m)) return 131_072;
   if (/gpt-4o|gpt-4\.1|gpt-5|\bo[134]\b|gemini/.test(m)) return 128_000;
+  if (/qwen/.test(m)) return 65_536;
   if (/deepseek/.test(m)) return 64_000;
+  if (/nemotron|gemma/.test(m)) return 262_144;
   return 32_768;
 }
 
@@ -1031,7 +1034,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  if (!process.env.BROSAI_CONTEXT_WINDOW && !argv.includes("--context-window")) opts.contextWindow = guessContextWindow(provider.def.id, provider.model);
+  if (!process.env.BROSAI_CONTEXT_WINDOW && !argv.includes("--context-window")) opts.contextWindow = provider.contextWindow ?? guessContextWindow(provider.def.id, provider.model);
   const session: Session = { provider, cwd: opts.cwd, mode: opts.mode, history: [], usage: { input: 0, output: 0 }, costUsd: null, steps: 0, approveState: { all: false, approved: new Set() }, todos: [], pendingImages: [] };
 
   let mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));

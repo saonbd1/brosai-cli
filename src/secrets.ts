@@ -36,6 +36,8 @@ export interface ResolvedProvider {
   baseUrl: string;
   /** Optional cheaper model for side work (compaction, read-only sub-agents). */
   fastModel?: string;
+  /** Configured context window override (tokens). */
+  contextWindow?: number;
 }
 
 export function resolveApiKey(providerId: string, stored?: ProviderSettings): { apiKey?: string; source?: string } {
@@ -93,7 +95,8 @@ export function resolveProvider(opts: {
   if (!baseUrl) throw new Error(`Provider "${providerId}" needs a baseUrl (--base-url or config)`);
 
   const fastModel = stored?.fastModel?.trim() || process.env.BROSAI_FAST_MODEL?.trim() || undefined;
-  return { def, apiKey, model, baseUrl, fastModel };
+  const contextWindow = stored?.contextWindow && stored.contextWindow > 0 ? stored.contextWindow : undefined;
+  return { def, apiKey, model, baseUrl, fastModel, contextWindow };
 }
 
 export function storeKey(providerId: string, apiKey: string, extra: ProviderSettings = {}): void {

@@ -68,6 +68,10 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
   // splices `messages`, so positional slicing can't be trusted to find them.
   const newMsgs: ChatMessage[] = [];
   const pushNew = (m: ChatMessage) => { messages.push(m); newMsgs.push(m); };
+  // Compact at most once per turn: if history is still over budget afterwards
+  // it's because the kept tail dominates, and re-summarizing every step just
+  // burns tokens without shrinking anything.
+  let compactedThisTurn = false;
 
   while (steps < maxSteps) {
     steps++;
@@ -85,14 +89,20 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     // Mid-turn compaction: one turn can grow history far past the window (100 steps
     // × tool outputs), and turn-start compaction alone can't catch that. Check before
     // every model call; compactHistory early-returns cheaply when under budget.
-    if (opts.contextWindow && steps > 1) {
+    if (opts.contextWindow && steps > 1 && !compactedThisTurn) {
       const rest = messages.slice(1);
-      // Pass the full window — compactHistory applies its 0.8 budget factor itself.
-      opts.events?.onStatus?.("compacting context");
-      const compacted = await compactHistory(opts.compactProvider ?? opts.provider, rest, opts.contextWindow, false, opts.provider);
-      if (compacted !== rest) {
-        messages.splice(1, messages.length - 1, ...compacted);
-        opts.events?.onText?.("\n\n_(context compacted)_\n\n");
+      const budget = Math.floor(opts.contextWindow * 0.8);
+      // Only pay for the check when it's plausibly over budget — keeps the
+      // status line honest and avoids a summarize call every single step.
+      if (estimateTokens(rest) > budget) {
+        compactedThisTurn = true;
+        opts.events?.onStatus?.("compacting context");
+        // Pass the full window — compactHistory applies its 0.8 budget factor itself.
+        const compacted = await compactHistory(opts.compactProvider ?? opts.provider, rest, opts.contextWindow, false, opts.provider);
+        if (compacted !== rest) {
+          messages.splice(1, messages.length - 1, ...compacted);
+          opts.events?.onText?.("\n\n_(context compacted)_\n\n");
+        }
       }
     }
 

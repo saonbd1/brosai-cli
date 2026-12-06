@@ -25,6 +25,8 @@ export interface ProviderSettings {
   name?: string;
   /** Cheaper/faster model used for side work (compaction summaries, read-only sub-agents). */
   fastModel?: string;
+  /** Model context window in tokens; overrides the built-in guess for compaction thresholds. */
+  contextWindow?: number;
 }
 
 export interface BrosConfig {
