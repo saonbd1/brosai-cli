@@ -1,0 +1,43 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SRC = fileURLToPath(new URL("../src", import.meta.url));
+
+test("readConfig refuses a corrupt file, keeps a backup, and recordUsage never overwrites it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bros-cfg-"));
+  process.env.BROS_DIR = dir;
+  const cfgMod = await import(`${SRC}/config.ts`);
+  cfgMod.writeConfig({ version: 1, providers: { openai: { settings: { apiKey: "sk-test" }, updatedAt: "" } } });
+  const p = cfgMod.configPath();
+  writeFileSync(p, readFileSync(p, "utf8") + ",");
+  assert.throws(() => cfgMod.readConfig(), cfgMod.ConfigCorruptError);
+  cfgMod.recordUsage(1, 1, 0);
+  assert.ok(readFileSync(p, "utf8").includes("sk-test"), "key must survive");
+  assert.ok(existsSync(p + ".corrupt"));
+});
+
+test("missing config is still an empty config", async () => {
+  process.env.BROS_DIR = mkdtempSync(join(tmpdir(), "bros-none-"));
+  const { readConfig } = await import(`${SRC}/config.ts`);
+  assert.deepEqual(readConfig().providers, {});
+});
+
+test("every provider/model switch path re-syncs the context window", () => {
+  const src = readFileSync(`${SRC}/cli.ts`, "utf8");
+  // telegram, main, repl provider, repl model x2, web setProvider, web configure
+  assert.ok((src.match(/syncContextWindow\(opts,/g) ?? []).length >= 7);
+  const tg = src.slice(src.indexOf("async function telegramCmd"), src.indexOf("let activeRepl"));
+  assert.match(tg, /syncContextWindow\(opts, provider\)/, "telegram mode must set the window before starting the bot");
+});
+
+test("guessContextWindow maps Claude to a 200k window", () => {
+  const src = readFileSync(`${SRC}/cli.ts`, "utf8");
+  const m = /function guessContextWindow[\s\S]*?\n}\n/.exec(src)![0];
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(m);
+  const g = new Function(`${js}; return guessContextWindow;`)();
+  assert.equal(g("anthropic", "claude-sonnet-4-5"), 200000);
+});

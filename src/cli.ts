@@ -8,7 +8,7 @@ import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer } from "./mcp.ts";
 import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
-import { readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage } from "./config.ts";
+import { ConfigCorruptError, readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage } from "./config.ts";
 import { formatCost } from "./pricing.ts";
 import { VERSION, pendingUpdate } from "./update.ts";
 import type { WebApproval, WebQuestion } from "./web.ts";
@@ -467,6 +467,7 @@ async function telegramCmd(args: string[]): Promise<void> {
   let provider: ResolvedProvider;
   try { provider = resolveProvider({ providerId: opts.provider, model: opts.model, baseUrl: opts.baseUrl, apiKey: opts.apiKey }); }
   catch (e) { console.error(C.red(`error: ${e instanceof Error ? e.message : String(e)}`)); process.exit(1); }
+  syncContextWindow(opts, provider);
   let mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));
   const tgToolDefs = telegramToolDefs();
   const session: SessionState = {
@@ -651,6 +652,12 @@ function cannedGreeting(): string {
   return CANNED_GREETING[Math.floor(Math.random() * CANNED_GREETING.length)];
 }
 
+/** Set opts.contextWindow from the provider unless the user pinned it via --context-window / BROSAI_CONTEXT_WINDOW. */
+function syncContextWindow(opts: CliOpts, p: ResolvedProvider): void {
+  if (process.env.BROSAI_CONTEXT_WINDOW || process.argv.includes("--context-window")) return;
+  opts.contextWindow = p.contextWindow ?? guessContextWindow(p.def.id, p.model);
+}
+
 async function runTurn(session: Session, prompt: string, opts: CliOpts, extraImages: string[] = [], hooks?: { events?: AgentEvents; signal?: AbortSignal }): Promise<string> {
   const images = [...(opts.images ?? []), ...extraImages];
   const events = hooks?.events ?? makeEvents(session, opts.json, opts.raw);
@@ -725,6 +732,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
   const applyProvider = async (id: string) => {
     try {
       session.provider = resolveProvider({ providerId: id });
+      syncContextWindow(opts, session.provider);
       setLastUsedProvider(id);
       console.log(C.green(`provider -> ${id} (${session.provider.def.name}, model ${session.provider.model})`));
     } catch (e) { console.log(C.red(String(e instanceof Error ? e.message : e))); }
@@ -749,7 +757,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       onPick: async (m) => {
         const merged = { ...readConfig().providers[providerId]?.settings, model: m };
         saveProviderSettings(providerId, merged, { setLastUsed: false });
-        if (session.provider.def.id === providerId) session.provider = { ...session.provider, model: m };
+        if (session.provider.def.id === providerId) { session.provider = { ...session.provider, model: m }; syncContextWindow(opts, session.provider); }
         console.log(C.green(`model -> ${m}`));
         if (then) await then(m);
       },
@@ -837,7 +845,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     if (input === "/model" || input.startsWith("/model ")) {
       const m = input.split(/\s+/)[1];
       if (!m) { await showModelPicker(session.provider.def.id); reprompt(); continue; }
-      session.provider = { ...session.provider, model: m };
+      session.provider = { ...session.provider, model: m }; syncContextWindow(opts, session.provider);
       saveProviderSettings(session.provider.def.id, { ...readConfig().providers[session.provider.def.id]?.settings, model: m }, { setLastUsed: false });
       console.log(C.green(`model -> ${m}`));
       reprompt(); continue;
@@ -1098,7 +1106,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  if (!process.env.BROSAI_CONTEXT_WINDOW && !argv.includes("--context-window")) opts.contextWindow = provider.contextWindow ?? guessContextWindow(provider.def.id, provider.model);
+  syncContextWindow(opts, provider);
   const session: Session = { provider, cwd: opts.cwd, mode: opts.mode, history: [], usage: { input: 0, output: 0 }, costUsd: null, steps: 0, approveState: { all: false, approved: new Set() }, todos: [], pendingImages: [] };
 
   let mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));
@@ -1195,6 +1203,7 @@ async function main(): Promise<void> {
         try {
           provider = resolveProvider({ providerId: id });
           session.provider = provider;
+          syncContextWindow(opts, provider);
           setLastUsedProvider(id);
           return { ok: true };
         } catch (e) {
@@ -1214,6 +1223,7 @@ async function main(): Promise<void> {
           saveProviderSettings(id, merged, { setLastUsed: false });
           provider = resolveProvider({ providerId: id });
           session.provider = provider;
+          syncContextWindow(opts, provider);
           setLastUsedProvider(id);
           return { ok: true };
         } catch (e) {
@@ -1291,7 +1301,7 @@ async function main(): Promise<void> {
         // Restore the session's model only when staying on the same provider —
         // model IDs aren't portable (qwen3.6-colibri means nothing to OpenRouter).
         if (!saved.provider || saved.provider === session.provider.def.id) {
-          try { session.provider = { ...session.provider, model: saved.model }; provider = session.provider; } catch {}
+          try { session.provider = { ...session.provider, model: saved.model }; provider = session.provider; syncContextWindow(opts, provider); } catch {}
         }
         const history = saved.history
           .filter((m) => m.role === "user" || (m.role === "assistant" && m.content))
@@ -1429,6 +1439,7 @@ async function main(): Promise<void> {
 }
 
 main().catch((e) => {
+  if (e instanceof ConfigCorruptError) { console.error(C.red(`error: ${e.message}`)); process.exit(1); }
   console.error(C.red(`fatal: ${e instanceof Error ? e.stack ?? e.message : String(e)}`));
   process.exit(1);
 });

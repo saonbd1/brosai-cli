@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [Unreleased]
+
+### Fixed
+- Telegram mode (and every provider/model switch in CLI and web) now sets the context window from the model instead of staying at 32,768; an explicit `--context-window` / `BROSAI_CONTEXT_WINDOW` still wins.
+- A corrupt `config.json` no longer wipes saved API keys: `readConfig` raises a clear error and keeps `config.json.corrupt`; usage stats and the update check skip a damaged file.
+- `grep` output paths are identical with and without ripgrep (no `./` prefix), and an invalid regex is reported as an error when ripgrep is installed.
+
 ## [v0.6.28] — 2026-12-08
 
 ### Added

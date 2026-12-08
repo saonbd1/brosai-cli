@@ -321,10 +321,13 @@ export async function grepWorkspace(o: GrepOptions, globToRegex: (g: string) => 
   if (hasRipgrep()) {
     const r = await runRg(o);
     if (r.code === 0 || r.code === 1) {
-      const lines = r.stdout.split("\n").filter((l, i, a) => l !== "" || i < a.length - 1);
+      // rg prints "./src/a.ts" when the target is "."; the JS engine prints "src/a.ts". Keep both identical.
+      const lines = r.stdout.split("\n").filter((l, i, a) => l !== "" || i < a.length - 1).map((l) => (l.startsWith("./") ? l.slice(2) : l));
       return lines.length && lines[0] !== "" ? cap(lines) : "No matches";
     }
     // exit 2 = e.g. regex syntax rg doesn't support (lookahead, backrefs): fall through to the JS engine
+    // ...unless the JS engine can't parse it either, in which case the pattern is simply bad.
+    try { new RegExp(o.pattern); } catch (e) { return `Bad regex: ${e instanceof Error ? e.message : e}`; }
   }
   const files = await listWorkspaceFiles(o.cwd, abs);
   const match = o.glob ? globMatcher(globToRegex, o.glob) : null;

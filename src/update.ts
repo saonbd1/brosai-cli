@@ -43,7 +43,8 @@ function cmpVer(a: string, b: string): number {
  * Returns the newer version string, or null. Never throws.
  */
 export async function pendingUpdate(): Promise<string | null> {
-  const cfg = readConfig();
+  let cfg: ReturnType<typeof readConfig>;
+  try { cfg = readConfig(); } catch { return null; }
   const now = Date.now();
   if (cfg.updateCheck?.lastCheck && now - Date.parse(cfg.updateCheck.lastCheck) < CHECK_INTERVAL_MS) {
     return cfg.updateCheck.latest && cmpVer(cfg.updateCheck.latest, VERSION) > 0 ? cfg.updateCheck.latest : null;

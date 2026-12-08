@@ -83,7 +83,12 @@ r = await call("run_command", { command: "echo err >&2; exit 3" }); ok("exit cod
 r = await call("run_command", { command: "echo $PATH" }); ok("PATH available", r.output.split("\n")[1].includes("/usr/bin"));
 r = await call("run_command", { command: "echo $$ > pid.txt; sleep 300 & echo $! > child.txt; wait", timeout_ms: 1200 });
 await sleep(300);
-const alive = (f: string) => { try { process.kill(Number(readFileSync(ROOT + "/repo/" + f, "utf8")), 0); return true; } catch { return false; } };
+const alive = (f: string) => {
+  const pid = Number(readFileSync(ROOT + "/repo/" + f, "utf8"));
+  try { process.kill(pid, 0); } catch { return false; }
+  // A killed child nobody has reaped yet (zombie, common in containers without an init) is not alive.
+  try { return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return true; }
+};
 ok("timeout reported", !r.ok && /timed out/.test(r.output), r.output);
 ok("timeout kills the whole process tree", !alive("pid.txt") && !alive("child.txt"));
 const ac = new AbortController(); setTimeout(() => ac.abort(), 600); t0 = Date.now();

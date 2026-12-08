@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -50,18 +50,28 @@ export function ensureBrosDir(): void {
   try { chmodSync(dir, 0o700); } catch {}
 }
 
+/** Thrown when config.json exists but cannot be parsed: callers must not overwrite it with defaults. */
+export class ConfigCorruptError extends Error {}
+
 export function readConfig(): BrosConfig {
   const p = configPath();
   if (!existsSync(p)) return emptyConfig();
+  let raw: any;
   try {
-    const raw = JSON.parse(readFileSync(p, "utf8"));
-    if (raw?.version !== 1 || typeof raw.providers !== "object" || raw.providers === null) {
-      return emptyConfig();
-    }
-    return raw as BrosConfig;
-  } catch {
-    return emptyConfig();
+    raw = JSON.parse(readFileSync(p, "utf8"));
+  } catch (e) {
+    backupCorrupt(p);
+    throw new ConfigCorruptError(`${p} is not valid JSON (${e instanceof Error ? e.message : e}). A backup copy was kept as ${p}.corrupt; fix the file or delete it to start fresh.`);
   }
+  if (raw?.version !== 1 || typeof raw.providers !== "object" || raw.providers === null) {
+    backupCorrupt(p);
+    throw new ConfigCorruptError(`${p} has an unexpected format. A backup copy was kept as ${p}.corrupt; fix the file or delete it to start fresh.`);
+  }
+  return raw as BrosConfig;
+}
+
+function backupCorrupt(p: string): void {
+  try { if (!existsSync(`${p}.corrupt`)) copyFileSync(p, `${p}.corrupt`); } catch {}
 }
 
 /** Atomic write with 0600 perms. */
@@ -75,7 +85,8 @@ export function writeConfig(cfg: BrosConfig): void {
 }
 
 export function recordUsage(input: number, output: number, costUsd: number | null): void {
-  const cfg = readConfig();
+  let cfg: BrosConfig;
+  try { cfg = readConfig(); } catch { return; } // usage stats are best-effort; never touch a corrupt config
   const u = cfg.usage ?? { input: 0, output: 0, costUsd: 0, updatedAt: "" };
   u.input += input;
   u.output += output;

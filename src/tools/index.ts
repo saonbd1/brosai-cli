@@ -827,6 +827,7 @@ export const TOOLS: ToolDef[] = [
         ignoreCase: args.ignore_case === true, context: Math.max(0, Number(args.context) || 0), filesOnly: args.files_only === true,
         maxResults: 300, signal: ctx.signal,
       }, globToRegex, abs);
+      if (out.startsWith("Bad regex:")) return { ok: false, output: out };
       return { ok: true, output: clip(out) };
     },
   },
