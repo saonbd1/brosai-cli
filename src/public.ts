@@ -80,7 +80,7 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
   <button class="ghost hidden" id="logoutBtn">Log out</button>
 </header>
 
-<div class="center" id="authView">
+<div class="center hidden" id="authView">
   <div class="card">
     <h1 id="authTitle">Sign in</h1>
     <p id="authSub">Chat with BrosAI — free, no API key needed.</p>
