@@ -3,10 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
-## [Unreleased]
+## [v0.6.29] — 2026-12-09
 
 ### Added
-- `brosai public` — multi-user public chat server: register/login (scrypt passwords, HMAC session cookies), chat-only free tier with per-user rate limits (`BROS_PUBLIC_DAILY`/`BROS_PUBLIC_HOURLY`), in-memory-only conversation history (never written to disk), account deletion endpoint. Provider comes from the instance's own `$BROS_DIR` config. Built for hosted public demos; NOT the agent — no tools, no file access.
+- `brosai public` — multi-user public chat server: register/login, chat-only free tier with per-user rate limits (`BROS_PUBLIC_DAILY`/`BROS_PUBLIC_HOURLY`), in-memory-only conversation history (never written to disk), account deletion endpoint. Built for hosted public demos; NOT the agent — no tools, no file access.
+- Google Sign-In for `brosai public` (`BROS_GOOGLE_CLIENT_ID`/`BROS_GOOGLE_CLIENT_SECRET`/`BROS_PUBLIC_URL`): OAuth authorization-code flow with CSRF state, accounts keyed by Google `sub`; password auth remains as fallback.
+- BYOK (bring-your-own-key) tier for `brosai public`: users save their own provider API key in a settings modal — AES-256-GCM encrypted at rest, decrypted in memory only per request, write-only via the API. Chat then runs on their provider/model (OpenAI-compatible providers, Anthropic, custom endpoints) instead of the instance's free model. Smoke-checks the key against `/models` on save. Chat stays tool-free for everyone.
+- Public landing page: hero + always-visible chat box; sending while logged out redirects to `/login` and auto-sends the pending message after auth.
+- Hosted privacy policy (`/privacy`) and terms of service (`/terms`) pages for `brosai public`, linked from the chat footer.
 - Trusted security mode: `BROSAI_SECURITY=trusted` or `"security": {"mode":"trusted"}` in config.json auto-approves all commands across CLI, web, and Telegram. Default stays `standard` (approval prompts, allowlists, read-only heuristics). Run-log redaction and web auth are unaffected.
 
 ### Fixed
