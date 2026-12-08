@@ -90,9 +90,9 @@ function publicBase(req: IncomingMessage): string {
   return `${proto}://${host}`;
 }
 
-export function redirect(res: ServerResponse, location: string, cookie?: string): void {
-  const headers: Record<string, string> = { location, "cache-control": "no-store" };
-  if (cookie) headers["set-cookie"] = cookie;
+export function redirect(res: ServerResponse, location: string, cookie?: string | string[]): void {
+  const headers: Record<string, string | string[]> = { location, "cache-control": "no-store" };
+  if (cookie) headers["set-cookie"] = Array.isArray(cookie) ? cookie : [cookie];
   res.writeHead(302, headers);
   res.end();
 }
@@ -148,7 +148,10 @@ export async function handleGoogleCallback(req: IncomingMessage, res: ServerResp
     const email = (info.email ?? "").toLowerCase();
     if (!whitelist().has(email)) return fail("this account is not authorized");
 
-    redirect(res, "/", `${sessionCookie(makeAdminToken())}; ${STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+    redirect(res, "/", [
+      sessionCookie(makeAdminToken()),
+      `${STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+    ]);
   } catch {
     return fail("sign-in failed — try again");
   }
