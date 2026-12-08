@@ -1,0 +1,207 @@
+/**
+ * Public-instance account store: username + scrypt password hash + quota
+ * counters + optional encrypted BYOK key. NO chat content is ever stored —
+ * conversation history lives in memory only (see publicweb.ts).
+ * Backed by $BROS_DIR/accounts.json with atomic 0600 writes.
+ */
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { randomBytes, scryptSync, timingSafeEqual, createHmac, randomUUID } from "node:crypto";
+import { brosDir } from "./config.ts";
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  passHash: string; // scrypt$<saltB64>$<hashB64>
+  createdAt: string;
+  /** Quota window state — counters only, never content. */
+  dayStart: string;   // YYYY-MM-DD (UTC)
+  msgsToday: number;
+  hourStart: number;  // epoch ms of current hour bucket
+  msgsHour: number;
+}
+
+interface Store {
+  users: Record<string, UserAccount>; // keyed by username (lowercase)
+}
+
+const STORE_PATH = () => join(brosDir(), "accounts.json");
+
+function load(): Store {
+  const p = STORE_PATH();
+  if (!existsSync(p)) return { users: {} };
+  try {
+    const raw = JSON.parse(readFileSync(p, "utf8"));
+    if (raw && typeof raw === "object" && raw.users) return raw as Store;
+  } catch {}
+  return { users: {} };
+}
+
+function save(s: Store): void {
+  const dir = brosDir();
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  try { chmodSync(dir, 0o700); } catch {}
+  const p = STORE_PATH();
+  const tmp = `${p}.tmp-${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(s, null, 2) + "\n", { mode: 0o600 });
+  try { chmodSync(tmp, 0o600); } catch {}
+  renameSync(tmp, p);
+}
+
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/i;
+const MIN_PASSWORD = 8;
+
+function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  const hash = scryptSync(password, salt, 64);
+  return `scrypt$${salt.toString("base64")}$${hash.toString("base64")}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const m = /^scrypt\$([A-Za-z0-9+/=]+)\$([A-Za-z0-9+/=]+)$/.exec(stored);
+  if (!m) return false;
+  const hash = scryptSync(password, Buffer.from(m[1], "base64"), 64);
+  const expected = Buffer.from(m[2], "base64");
+  return hash.length === expected.length && timingSafeEqual(hash, expected);
+}
+
+export function validateUsername(u: unknown): string | null {
+  if (typeof u !== "string") return null;
+  const name = u.trim().toLowerCase();
+  return USERNAME_RE.test(name) ? name : null;
+}
+
+export function validatePassword(p: unknown): boolean {
+  return typeof p === "string" && p.length >= MIN_PASSWORD && p.length <= 200;
+}
+
+export function createUser(username: string, password: string): { ok: true; user: UserAccount } | { ok: false; error: string } {
+  const name = validateUsername(username);
+  if (!name) return { ok: false, error: "username must be 3-20 chars: letters, digits, underscore" };
+  if (!validatePassword(password)) return { ok: false, error: `password must be ${MIN_PASSWORD}+ characters` };
+  const s = load();
+  if (s.users[name]) return { ok: false, error: "username already taken" };
+  const now = new Date();
+  const user: UserAccount = {
+    id: randomUUID(),
+    username: name,
+    passHash: hashPassword(password),
+    createdAt: now.toISOString(),
+    dayStart: now.toISOString().slice(0, 10),
+    msgsToday: 0,
+    hourStart: now.getTime(),
+    msgsHour: 0,
+  };
+  s.users[name] = user;
+  save(s);
+  return { ok: true, user };
+}
+
+export function verifyUser(username: string, password: string): UserAccount | null {
+  const name = validateUsername(username);
+  if (!name) return null;
+  const user = load().users[name];
+  if (!user || !verifyPassword(password, user.passHash)) return null;
+  return user;
+}
+
+export function getUser(username: string): UserAccount | null {
+  const name = validateUsername(username);
+  return name ? load().users[name] ?? null : null;
+}
+
+export function deleteUser(username: string, password: string): boolean {
+  const name = validateUsername(username);
+  if (!name) return false;
+  const s = load();
+  const user = s.users[name];
+  if (!user || !verifyPassword(password, user.passHash)) return false;
+  delete s.users[name];
+  save(s);
+  return true;
+}
+
+export interface Quota {
+  allowed: boolean;
+  remainingToday: number;
+  remainingHour: number;
+}
+
+/** Env-tunable limits: BROS_PUBLIC_DAILY (default 50), BROS_PUBLIC_HOURLY (default 15). */
+export function quotaLimits(): { daily: number; hourly: number } {
+  const d = Number(process.env.BROS_PUBLIC_DAILY);
+  const h = Number(process.env.BROS_PUBLIC_HOURLY);
+  return { daily: Number.isFinite(d) && d > 0 ? Math.floor(d) : 50, hourly: Number.isFinite(h) && h > 0 ? Math.floor(h) : 15 };
+}
+
+export function checkQuota(user: UserAccount): Quota {
+  const { daily, hourly } = quotaLimits();
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const hour = now.getTime();
+  // normalize stale windows in-memory view (persisted lazily on recordMessage)
+  const msgsToday = user.dayStart === today ? user.msgsToday : 0;
+  const msgsHour = Math.floor(hour / 3_600_000) === Math.floor(user.hourStart / 3_600_000) ? user.msgsHour : 0;
+  return {
+    allowed: msgsToday < daily && msgsHour < hourly,
+    remainingToday: Math.max(0, daily - msgsToday),
+    remainingHour: Math.max(0, hourly - msgsHour),
+  };
+}
+
+export function recordMessage(user: UserAccount): void {
+  const s = load();
+  const u = s.users[user.username];
+  if (!u) return;
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  if (u.dayStart !== today) { u.dayStart = today; u.msgsToday = 0; }
+  if (Math.floor(now.getTime() / 3_600_000) !== Math.floor(u.hourStart / 3_600_000)) { u.hourStart = now.getTime(); u.msgsHour = 0; }
+  u.msgsToday++;
+  u.msgsHour++;
+  save(s);
+}
+
+/* ---------------- session tokens ---------------- */
+
+let cachedSecret: string | null = null;
+
+function sessionSecret(): string {
+  if (cachedSecret) return cachedSecret;
+  const env = process.env.BROS_PUBLIC_SECRET?.trim();
+  if (env) return (cachedSecret = env);
+  const p = join(brosDir(), "public-secret");
+  if (existsSync(p)) {
+    try { return (cachedSecret = readFileSync(p, "utf8").trim()); } catch {}
+  }
+  const dir = brosDir();
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const secret = randomBytes(32).toString("hex");
+  writeFileSync(p, secret + "\n", { mode: 0o600 });
+  try { chmodSync(p, 0o600); } catch {}
+  return (cachedSecret = secret);
+}
+
+const SESSION_TTL_MS = 30 * 24 * 3600 * 1000; // 30 days
+
+export function makeSessionToken(user: UserAccount): string {
+  const exp = Date.now() + SESSION_TTL_MS;
+  const sig = createHmac("sha256", sessionSecret()).update(`${user.id}.${exp}`).digest("hex");
+  return `${user.id}.${exp}.${sig}`;
+}
+
+export function userFromSessionToken(token: string | undefined): UserAccount | null {
+  if (!token) return null;
+  const m = /^(.*?)\.(\d+)\.([0-9a-f]{64})$/.exec(token);
+  if (!m) return null;
+  const [, id, expStr, sig] = m;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Date.now()) return null;
+  const expect = createHmac("sha256", sessionSecret()).update(`${id}.${expStr}`).digest("hex");
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expect, "utf8");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  // find user by id (usernames are the store key; id lookup is rare — fine at this scale)
+  for (const u of Object.values(load().users)) if (u.id === id) return u;
+  return null;
+}

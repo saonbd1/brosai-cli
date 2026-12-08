@@ -6,6 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 ## [Unreleased]
 
 ### Added
+- `brosai public` — multi-user public chat server: register/login (scrypt passwords, HMAC session cookies), chat-only free tier with per-user rate limits (`BROS_PUBLIC_DAILY`/`BROS_PUBLIC_HOURLY`), in-memory-only conversation history (never written to disk), account deletion endpoint. Provider comes from the instance's own `$BROS_DIR` config. Built for hosted public demos; NOT the agent — no tools, no file access.
 - Trusted security mode: `BROSAI_SECURITY=trusted` or `"security": {"mode":"trusted"}` in config.json auto-approves all commands across CLI, web, and Telegram. Default stays `standard` (approval prompts, allowlists, read-only heuristics). Run-log redaction and web auth are unaffected.
 
 ### Fixed

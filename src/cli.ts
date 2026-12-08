@@ -159,6 +159,7 @@ ${C.bold("Flags:")}
   brosai skills add <name> <file.md> [--project]  Install a SKILL.md as a skill
   brosai skills rm <name>          Remove a skill
   brosai skills show <name>        Print a skill's content
+  brosai public [--port <n>]       Multi-user public chat server (register/login, chat-only, no content stored)
 
 ${C.bold("Providers:")} ${PROVIDERS.map((p) => p.id).join(", ")}
 ${C.bold("Env vars:")} BROSAI_PROVIDER, BROSAI_MODEL, BROSAI_API_KEY, BROS_DIR, BROS_CONFIG_PATH, BROS_WEB_TOKEN, BROS_NO_BROWSER
@@ -981,6 +982,13 @@ async function main(): Promise<void> {
   if (argv[0] === "models" || argv[0] === "ollama") { await modelsCmd(argv.slice(1)); return; }
   if (argv[0] === "setup") { await setupCmd(); return; }
   if (argv[0] === "telegram") { await telegramCmd(argv.slice(1)); return; }
+  if (argv[0] === "public") {
+    const pi = argv.indexOf("--port");
+    const port = Number(pi >= 0 ? argv[pi + 1] : 0) || Number(process.env.BROS_PUBLIC_PORT) || 8421;
+    const { startPublicServer } = await import("./publicweb.ts");
+    startPublicServer(port);
+    return;
+  }
   if (argv[0] === "sessions") {
     const list = listSessions();
     if (!list.length) console.log("No saved sessions.");
