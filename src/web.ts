@@ -4,6 +4,10 @@ import { extname, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { VERSION } from "./update.ts";
 import { loadSession } from "./session.ts";
+import {
+  adminAuthEnabled, validAdminToken, clearSessionCookie,
+  handleGoogleStart, handleGoogleCallback, LOGIN_HTML,
+} from "./adminauth.ts";
 
 export interface WebApproval {
   id: number;
@@ -135,24 +139,49 @@ export function startWebServer(opts: {
     // is always trusted; the token matters when exposed via tunnel/proxy (public hostname).
     const hostHeader = (req.headers.host ?? "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
     const localHost = ["localhost", "127.0.0.1", "::1"].includes(hostHeader);
-    if (WEB_TOKEN && !localHost) {
-      const cookieToken = decodeURIComponent((req.headers.cookie ?? "").split(";").map((c) => c.trim()).find((c) => c.startsWith("brosai_token="))?.slice(13) ?? "");
+    const cookieVal = (name: string) => {
+      for (const part of (req.headers.cookie ?? "").split(";")) {
+        const [k, ...rest] = part.trim().split("=");
+        if (k === name) return decodeURIComponent(rest.join("="));
+      }
+      return undefined;
+    };
+    const googleAuth = adminAuthEnabled();
+
+    // OAuth handshake + login page are reachable without auth.
+    if (googleAuth && req.method === "GET" && url.pathname === "/auth/google") return handleGoogleStart(req, res);
+    if (googleAuth && req.method === "GET" && url.pathname === "/auth/google/callback") return handleGoogleCallback(req, res, url);
+    if (req.method === "GET" && url.pathname === "/login") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return res.end(LOGIN_HTML);
+    }
+
+    let authorized = localHost;
+    if (!authorized) {
+      const cookieToken = cookieVal("brosai_token") ?? "";
       const provided = req.headers["x-bros-token"] ?? url.searchParams.get("token") ?? cookieToken;
-      if (provided !== WEB_TOKEN) {
-        res.writeHead(401, { "content-type": "application/json" });
-        res.end(JSON.stringify({ error: "unauthorized" }));
-        return;
+      if (WEB_TOKEN && provided === WEB_TOKEN) authorized = true;
+      else if (googleAuth && validAdminToken(cookieVal("brosai_admin"))) authorized = true;
+    }
+    if (!authorized) {
+      // Browser page loads get the login screen; API calls get a JSON 401.
+      if (googleAuth && req.method === "GET" && (url.pathname === "/" || url.pathname === "" )) {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        return res.end(LOGIN_HTML);
       }
-      // Token via query param on a page load: persist as cookie and strip it from the URL.
-      // Always redirect — a stale cookie must be overwritten, not kept.
-      if (req.method === "GET" && url.pathname === "/" && url.searchParams.get("token")) {
-        res.writeHead(302, {
-          location: url.pathname,
-          "set-cookie": `brosai_token=${encodeURIComponent(WEB_TOKEN)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`,
-        });
-        res.end();
-        return;
-      }
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "unauthorized" }));
+      return;
+    }
+    // Token via query param on a page load: persist as cookie and strip it from the URL.
+    // Always redirect — a stale cookie must be overwritten, not kept.
+    if (WEB_TOKEN && req.method === "GET" && url.pathname === "/" && url.searchParams.get("token") === WEB_TOKEN) {
+      res.writeHead(302, {
+        location: url.pathname,
+        "set-cookie": `brosai_token=${encodeURIComponent(WEB_TOKEN)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`,
+      });
+      res.end();
+      return;
     }
     try {
       if (req.method === "GET" && url.pathname === "/") {
@@ -161,6 +190,10 @@ export function startWebServer(opts: {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/ping") return json(200, { ok: true });
+      if (req.method === "POST" && url.pathname === "/api/logout") {
+        res.writeHead(200, { "content-type": "application/json", "set-cookie": [clearSessionCookie(), `brosai_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`] });
+        return res.end(JSON.stringify({ ok: true }));
+      }
       if (req.method === "GET" && url.pathname === "/api/file") {
         const rel = url.searchParams.get("path") ?? "";
         const cwd = ctl?.getState?.().cwd;
