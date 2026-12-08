@@ -198,6 +198,7 @@ brosai --plan "..."                 # plan mode: read-only, outputs a plan only
 brosai --mode plan                  # same, or --mode act to switch back
 brosai web [--port 8420]            # localhost web dashboard (auto-opens browser; SSE streaming, sessions, skills, MCP manager)
 # expose safely: BROS_WEB_TOKEN=<secret> brosai web   # requires ?token= once, then cookie auth
+brosai public [--port 8421]         # multi-user public chat server (register/login, rate-limited, chat-only, no tools)
 brosai doctor [--deep]              # diagnose config, provider, MCP, environment
 brosai skills                       # list installed skills (global + project)
 brosai skills add <name> <file.md> [--project]   # install a SKILL.md
@@ -254,6 +255,11 @@ src/
   telegram.ts     Telegram bot mode, pairing, telegram_* tools
   update.ts       release check + self-update
   web.ts          localhost web server + dashboard API (SSE streaming)
+  adminauth.ts    optional Google sign-in + email whitelist for exposed dashboards
+  publicweb.ts    `brosai public` multi-user chat server (auth, quotas, BYOK)
+  accounts.ts     public-instance account store (scrypt passwords, HMAC sessions, quotas)
+  public.html     public chat UI (landing + auth + settings; embed via tools/embed-public.mjs)
+  legal.ts        privacy policy + terms pages for public deployments
   dashboard.html  embedded web UI (regenerate src/dashboard.ts via `npm run dashboard`)
   skills.ts       skill install/list/remove (~/.brosai/skills, .brosai/skills)
   doctor.ts       `brosai doctor` diagnostics
@@ -270,6 +276,22 @@ src/
 - `run_command` asks for approval unless `-y` is passed; non-TTY input denies by default
 - Config contains plaintext API keys — keep `0600` perms, never commit `~/.brosai/`
 - Keys passed via env vars never touch disk
+- Run logs redact credentials (API keys, tokens, `password=`/`secret=` assignments, …) and are written `0600`
+
+### Trust boundaries — what's in the binary vs. what's private
+
+The released binary contains **capabilities, not credentials**. Every privileged behavior is gated by configuration that lives only on the machine running it — nothing in the repo or binaries grants access to any particular deployment.
+
+| Surface | Command | Exposure | Auth |
+|---|---|---|---|
+| CLI agent | `brosai "..."` | local only | your provider keys, standard approvals |
+| Web dashboard | `brosai web` | `127.0.0.1` by default | localhost trusted; `BROS_WEB_TOKEN` required off-host |
+| Public chat | `brosai public` | self-hosted multi-user | per-user accounts, chat-only, no tools |
+| Whitelisted admin UI | `brosai web` + env | operator's choice | Google OAuth restricted to `BROS_ADMIN_EMAILS` |
+
+- `brosai web` binds localhost and stays trusted there. Exposing it (tunnel/reverse proxy) requires `BROS_WEB_TOKEN`; optionally `BROS_ADMIN_EMAILS` + `BROS_GOOGLE_CLIENT_ID`/`BROS_GOOGLE_CLIENT_SECRET` adds a Google sign-in page restricted to whitelisted emails (HMAC session cookie, 30d, `/api/logout` to sign out).
+- `brosai public` runs a separate multi-user chat server: register/login, per-user rate limits, in-memory-only history (never written to disk), optional BYOK (per-user AES-256-GCM-encrypted provider keys, decrypted in memory only). Chat-only — no agent tools.
+- A user installing the CLI gets a tool, not access to anyone else's instance: accounts, whitelists, OAuth secrets, and session data are all per-deployment config under `~/.brosai*` or env vars — never shipped in the binary or repo.
 
 ## Roadmap & Todo
 
