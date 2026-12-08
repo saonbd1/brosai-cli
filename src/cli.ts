@@ -164,7 +164,9 @@ ${C.bold("Flags:")}
 ${C.bold("Providers:")} ${PROVIDERS.map((p) => p.id).join(", ")}
 ${C.bold("Env vars:")} BROSAI_PROVIDER, BROSAI_MODEL, BROSAI_API_KEY, BROS_DIR, BROS_CONFIG_PATH, BROS_WEB_TOKEN, BROS_NO_BROWSER
 
-${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /allow  /sessions  /cost  /diff  /undo  /checkpoints  /clear  /help  /exit`);
+${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /allow  /sessions  /cost  /diff  /undo  /checkpoints  /clear  /help  /exit
+
+${C.dim("Security defaults protect you — approvals, workspace sandbox, log redaction. You can loosen them (trusted mode, allow patterns, -y) if you understand the risks; that's your call, not a bug.")}`);
 }
 
 function keyStatus(providerId: string): string {

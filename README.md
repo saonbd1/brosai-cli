@@ -209,6 +209,8 @@ Checkpoints use a hidden git repo under `~/.brosai/checkpoints/` — every turn 
 
 #### Trusted mode (advanced)
 
+> **Know what you're doing.** BrosAI's security defaults exist to protect *you*: approval prompts stop the agent from running commands you didn't intend, the workspace sandbox stops file tools escaping your project, and run-log redaction keeps your keys out of logs. If you understand the risks, you can loosen any of it — trusted mode, `brosai allow` patterns, `-y`, plan-mode off — but every loosening is your responsibility, not a bug. Loosen deliberately, on machines you control, and prefer narrow allowlist patterns over global bypasses.
+
 For operators who accept the risk, `BROSAI_SECURITY=trusted` (or `"security": {"mode": "trusted"}` in `~/.brosai/config.json`) auto-approves every command across CLI, web dashboard, and Telegram — no prompts, no allowlist needed. Run-log credential redaction and web dashboard auth stay enabled regardless. Only enable this if you understand that the agent can run any command your user account can.
 
 ### Flags
