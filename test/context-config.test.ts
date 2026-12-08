@@ -3,14 +3,21 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as nodeModule from "node:module";
 
 const SRC = fileURLToPath(new URL("../src", import.meta.url));
+
+// stripTypeScriptTypes exists on Node >=22.13 but not in Bun's node:module
+// shim; Bun.Transpiler covers `bun test`. Pick whichever runtime we are on.
+const stripTypes = (typeof Bun !== "undefined"
+  ? (m: string) => new Bun.Transpiler({ loader: "ts" }).transformSync(m)
+  : (m: string) => (nodeModule as Record<string, (s: string) => string>).stripTypeScriptTypes(m));
 
 test("readConfig refuses a corrupt file, keeps a backup, and recordUsage never overwrites it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bros-cfg-"));
   process.env.BROS_DIR = dir;
-  const cfgMod = await import(`${SRC}/config.ts`);
+  const cfgMod = await import(pathToFileURL(join(SRC, "config.ts")).href);
   cfgMod.writeConfig({ version: 1, providers: { openai: { settings: { apiKey: "sk-test" }, updatedAt: "" } } });
   const p = cfgMod.configPath();
   writeFileSync(p, readFileSync(p, "utf8") + ",");
@@ -22,7 +29,7 @@ test("readConfig refuses a corrupt file, keeps a backup, and recordUsage never o
 
 test("missing config is still an empty config", async () => {
   process.env.BROS_DIR = mkdtempSync(join(tmpdir(), "bros-none-"));
-  const { readConfig } = await import(`${SRC}/config.ts`);
+  const { readConfig } = await import(pathToFileURL(join(SRC, "config.ts")).href);
   assert.deepEqual(readConfig().providers, {});
 });
 
@@ -37,7 +44,7 @@ test("every provider/model switch path re-syncs the context window", () => {
 test("guessContextWindow maps Claude to a 200k window", () => {
   const src = readFileSync(`${SRC}/cli.ts`, "utf8");
   const m = /function guessContextWindow[\s\S]*?\n}\n/.exec(src)![0];
-  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(m);
+  const js = stripTypes(m);
   const g = new Function(`${js}; return guessContextWindow;`)();
   assert.equal(g("anthropic", "claude-sonnet-4-5"), 200000);
 });
