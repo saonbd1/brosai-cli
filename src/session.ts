@@ -28,6 +28,14 @@ interface SessionIndexEntry {
   model: string;
   cwd: string;
   turns: number;
+  /** First user message, whitespace-collapsed — shown as the session title. */
+  title?: string;
+}
+
+function deriveTitle(history: ChatMessage[]): string | undefined {
+  const first = history.find((m) => m.role === "user" && m.content?.trim());
+  const t = first?.content?.replace(/\s+/g, " ").trim().slice(0, 60);
+  return t || undefined;
 }
 
 function indexPath(): string {
@@ -77,7 +85,8 @@ export function saveSession(s: Omit<SavedSession, "version" | "createdAt" | "upd
   try { chmodSync(tmp, 0o600); } catch {}
   renameSync(tmp, p);
   const idx = readIndex();
-  idx[file] = { file, updatedAt: now, provider: s.provider, model: s.model, cwd: s.cwd, turns: s.history.length };
+  const old = idx[file];
+  idx[file] = { file, updatedAt: now, provider: s.provider, model: s.model, cwd: s.cwd, turns: s.history.length, title: old?.title ?? deriveTitle(s.history) };
   writeIndex(idx);
   return file;
 }
@@ -114,7 +123,7 @@ export function loadSession(file?: string): SavedSession | null {
   }
 }
 
-export function listSessions(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number }[] {
+export function listSessions(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number; title?: string }[] {
   try {
     const dir = sessionDir();
     const idx = readIndex();
@@ -133,7 +142,7 @@ export function listSessions(): { file: string; updatedAt: string; provider: str
       .map((f) => {
         try {
           const d = JSON.parse(readFileSync(join(dir, f), "utf8"));
-          return { file: f, updatedAt: d.updatedAt ?? "", provider: d.provider ?? "", model: d.model ?? "", cwd: d.cwd ?? "", turns: d.history?.length ?? 0 };
+          return { file: f, updatedAt: d.updatedAt ?? "", provider: d.provider ?? "", model: d.model ?? "", cwd: d.cwd ?? "", turns: d.history?.length ?? 0, title: deriveTitle(d.history ?? []) };
         } catch { return null; }
       })
       .filter(Boolean) as SessionIndexEntry[];

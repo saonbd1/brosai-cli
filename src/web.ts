@@ -68,7 +68,7 @@ export interface WebControl {
   removeMcp(name: string): Promise<{ ok: boolean; error?: string }>;
   getDiff?(): Promise<{ diff?: string; error?: string }>;
   undo?(): Promise<{ message?: string; error?: string }>;
-  listSessions?(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number }[];
+  listSessions?(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number; title?: string }[];
   newSession?(): void;
   loadSession?(file: string): Promise<{ ok: boolean; error?: string; history?: { role: string; content: string; images?: number }[] }>;
   deleteSession?(file: string): Promise<{ ok: boolean; error?: string }>;

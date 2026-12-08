@@ -219,6 +219,8 @@
     .act-b{min-width:0;flex:1 1 auto}
     .act-nm{display:block;font-family:var(--mono);font-size:11.5px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .act-d{display:block;font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .act-more{display:block;width:100%;margin-top:4px;background:none;border:1px solid var(--line);border-radius:7px;color:var(--muted);font-size:11px;padding:5px 8px;cursor:pointer;text-align:center}
+    .act-more:hover{color:var(--fg);border-color:var(--accent)}
     .skill-form{display:grid;gap:6px;margin-top:10px}
     .skill-form input,.skill-form select{height:28px;border:1px solid var(--line2);border-radius:6px;background:#0d1526;color:var(--text);padding:0 8px;font-size:11.5px;outline:none;min-width:0}
     .skill-form input[type=file]{padding:4px 6px;height:auto;font-size:10.5px;color:var(--dim)}
@@ -319,7 +321,6 @@
         <div class="ws-acts">
           <button id="diffBtn" title="Changes since last checkpoint">Diff</button>
           <button id="undoBtn" title="Restore previous checkpoint">Undo</button>
-          <button id="compactBtn" title="Summarize and shrink conversation context">Compact</button>
         </div>
       </div>
       <div class="user">
@@ -489,7 +490,7 @@
     const hideEmpty=()=>{const e=$('empty');if(e)e.classList.add('hidden')};
     const showEmpty=()=>{messages.innerHTML='';const em=document.createElement('div');em.className='empty';em.id='empty';em.innerHTML=EMPTY_HTML;messages.appendChild(em)};
     let curAbort=null,activity=[],todos=[],usage={input:0,output:0,cost:0},pendingImages=0,ctx=null,providers=[];
-    let skills=[],currentFile=null,sessions=[],previewFile=null;
+    let skills=[],currentFile=null,sessions=[],previewFile=null,actExpanded=false;
     const baseName=p=>String(p||'').split(/[\\/]/).filter(Boolean).pop()||'~';
     const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     function sessionLabel(file){
@@ -531,7 +532,7 @@
         setText('userAv',(baseName(cwd)||'BR').slice(0,2).toUpperCase());
         setText('hostAddr',location.host||'127.0.0.1');
         if(s.sessionFile&&s.sessionFile!==currentFile)loadSessions(s.sessionFile);
-        if(s.sessionFile&&$('sessionTitle').dataset.fixed!=='1'){$('sessionTitle').dataset.fixed='1';setTitle(sessionLabel(s.sessionFile))}
+        if(s.sessionFile&&$('sessionTitle').dataset.fixed!=='1'){$('sessionTitle').dataset.fixed='1';setTitle((sessions.find(x=>x.file===s.sessionFile)?.title)||sessionLabel(s.sessionFile))}
         setMode(s.mode);ctx=s.context||null;renderRail();
         setText('mcpCount',(s.mcp||[]).length);
         $('mcpList').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map((m,i)=>`<div class="drawer-row"><span><strong>${esc(m.name)}</strong><br><span class="muted mono">${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span><button class="danger-btn" data-rm="${i}">Remove</button></div>`).join(''):'<div class="muted">No MCP servers configured</div>';
@@ -557,7 +558,14 @@
       if(rt)rt.innerHTML=todos.length?todos.map((t,i)=>`<button class="task ${t.done?'done':t.active?'now':''}" data-i="${i}"><span class="box">${t.done?'✓':t.active?'●':'○'}</span><span class="tx">${esc(t.text)}</span><span class="tag">${t.done?'done':t.active?'running':'open'}</span></button>`).join(''):'<div class="empty-note">No tasks in this turn</div>';
       setText('actCount',activity.length);
       const ar=$('activityRail');
-      if(ar)ar.innerHTML=activity.length?activity.slice(0,12).map(a=>`<div class="act"><span class="act-ic">›</span><span class="act-b"><span class="act-nm">${esc(a.name)}</span><span class="act-d">${esc(a.detail||'')}</span></span></div>`).join(''):'<div class="empty-note">No tool calls yet</div>';
+      if(ar){
+        if(!activity.length){ar.innerHTML='<div class="empty-note">No tool calls yet</div>'}
+        else{
+          const shown=actExpanded?activity:activity.slice(0,5);
+          ar.innerHTML=shown.map(a=>`<div class="act"><span class="act-ic">›</span><span class="act-b"><span class="act-nm">${esc(a.name)}</span><span class="act-d">${esc(a.detail||'')}</span></span></div>`).join('')
+            +(activity.length>5?`<button class="act-more" id="actMore">${actExpanded?'Show less':'Show all '+activity.length+' entries'}</button>`:'');
+        }
+      }
     }
     $('provider').onchange=async()=>{const r=await api('/api/provider',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:$('provider').value})});if(r.error)addError(r.error);getState()};
     document.querySelectorAll('#mode button').forEach(b=>b.onclick=async()=>{await api('/api/mode',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:b.dataset.mode})});setMode(b.dataset.mode)});
@@ -637,7 +645,7 @@
     }
     function renderSessions(){
       setText('chatCount',sessions.length);
-      $('sessions').innerHTML=sessions.length?sessions.map(s=>`<div class="session-row"><button class="session ${s.file===currentFile?'active':''}" data-file="${esc(s.file)}" title="${esc(s.file)}"><span class="t">${esc(sessionLabel(s.file))}</span><span class="n">${s.turns||0}</span></button><button class="sdel" data-del="${esc(s.file)}" title="Delete session" aria-label="Delete session">×</button></div>`).join(''):'<div class="empty-note" style="padding:4px 10px">No saved sessions yet</div>';
+      $('sessions').innerHTML=sessions.length?sessions.map(s=>`<div class="session-row"><button class="session ${s.file===currentFile?'active':''}" data-file="${esc(s.file)}" title="${esc(s.file)}"><span class="t">${esc(s.title||sessionLabel(s.file))}</span><span class="n">${s.turns||0}</span></button><button class="sdel" data-del="${esc(s.file)}" title="Delete session" aria-label="Delete session">×</button></div>`).join(''):'<div class="empty-note" style="padding:4px 10px">No saved sessions yet</div>';
     }
     async function loadSessions(active){try{const r=await api('/api/sessions');sessions=r.sessions||[]}catch{sessions=[]}currentFile=active;renderSessions()}
     async function openSession(file){
@@ -654,13 +662,13 @@
         if(p.error||!p.history){addError(r.error);return}
         previewFile=file;showEmpty();renderHistory(p.history);
         activity=[];todos=[];renderRail();renderSessions();closeSheets();
-        const t=$('sessionTitle');t.dataset.fixed='1';setTitle(sessionLabel(file)+' (preview)');
+        const t=$('sessionTitle');t.dataset.fixed='1';setTitle((sessions.find(x=>x.file===file)?.title)||sessionLabel(file)+' (preview)');
         addError('Agent is busy — showing a read-only preview. Open the chat after the turn finishes to continue it.');
         return;
       }
       previewFile=null;currentFile=file;showEmpty();renderHistory(r.history);
       activity=[];todos=[];renderRail();renderSessions();closeSheets();
-      const t=$('sessionTitle');t.dataset.fixed='1';setTitle(sessionLabel(file));
+      const t=$('sessionTitle');t.dataset.fixed='1';setTitle((sessions.find(x=>x.file===file)?.title)||sessionLabel(file));
       getState();
     }
     async function deleteChat(file){if(!file||!confirm('Delete this session? This cannot be undone.'))return;const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'delete',file})});if(r.error){addError(r.error);return}if(currentFile===file){currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail()}await loadSessions(currentFile);getState()}
@@ -730,7 +738,8 @@
     $('pFetch').onclick=async()=>{const u=$('pUrl').value.trim(),k=$('pKey').value.trim();if(!u){$('pMsg').textContent='base URL required';return}$('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});$('pModelList').innerHTML=(r.models||[]).map(m=>`<option value="${esc(m)}">`).join('');$('pMsg').textContent=r.error||(r.models?.length?r.models.length+' models':'none found')};
     $('pSave').onclick=async()=>{const body={id:$('pProvider').value,name:$('pName').value.trim(),baseUrl:$('pUrl').value.trim(),model:$('pModel').value.trim()};const k=$('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});$('pMsg').textContent=r.error||'saved';if(!r.error){$('provDrawer').classList.add('hidden');getState()}};
     /* rail actions */
-    $('compactRail').onclick=()=>$('compactBtn').click();
+    async function doCompact(){$('compactRail').disabled=true;const d=await api('/api/compact',{method:'POST'});$('compactRail').disabled=false;if(d.error){addError(d.error)}else{addNote('context compacted: '+d.before+' → '+d.after+' messages');getState()}};
+    $('compactRail').onclick=doCompact;
     $('skillsPill').onclick=()=>{if(railSheet()){railPanel.classList.add('open');syncSheets()}else{app.classList.remove('rail-off')}const el=$('skillsRail');if(el)el.scrollIntoView({block:'center',behavior:'smooth'})};
     $('railPanel').addEventListener('click',async e=>{
       const del=e.target.closest('[data-sk]');
@@ -745,21 +754,21 @@
     });
     /* todos */
     async function todoAdd(){const inp=$('todoIn');const text=inp?.value.trim();if(!text)return;const r=await api('/api/todo/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text})});if(r.todos){todos=r.todos;inp.value='';renderRail()}}
+    $('activityRail').addEventListener('click',e=>{if(e.target.closest('#actMore')){actExpanded=!actExpanded;renderRail()}});
     $('todoAdd').onclick=todoAdd;
     $('todoIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();todoAdd()}});
     $('railTasks').addEventListener('click',e=>{const t=e.target.closest('.task[data-i]');if(!t)return;api('/api/todo/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({index:+t.dataset.i})}).then(r=>{if(r.todos){todos=r.todos;renderRail()}})});
-    /* diff / undo / compact */
+    /* diff / undo */
     $('diffBtn').onclick=async()=>{const d=await api('/api/diff');$('diffBody').textContent=d.diff||d.error||'No workspace diff available';$('diffOverlay').classList.remove('hidden')};
     $('diffClose').onclick=()=>$('diffOverlay').classList.add('hidden');
     $('diffOverlay').onclick=e=>{if(e.target.id==='diffOverlay')e.target.classList.add('hidden')};
     $('undoBtn').onclick=async()=>{if(!confirm('Undo last turn? Workspace files will be restored to the previous checkpoint.'))return;const d=await api('/api/undo',{method:'POST'});addNote(d.error||d.message||'Undo requested')};
-    $('compactBtn').onclick=async()=>{$('compactBtn').disabled=true;$('compactBtn').textContent='…';const d=await api('/api/compact',{method:'POST'});$('compactBtn').disabled=false;$('compactBtn').textContent='Compact';if(d.error){addError(d.error)}else{addNote('context compacted: '+d.before+' → '+d.after+' messages');getState()}};
     /* command palette */
     let palIdx=0,palItems=[];
     function palCommands(){
       const cmds=[
         {t:'New chat',h:'start a fresh session',run:()=>$('newChat').click()},
-        {t:'Compact context',h:'summarize history now',run:()=>$('compactBtn').click()},
+        {t:'Compact context',h:'summarize history now',run:()=>doCompact()},
         {t:'Show workspace diff',h:'changes since last checkpoint',run:()=>$('diffBtn').click()},
         {t:'Undo last turn',h:'restore previous checkpoint',run:()=>$('undoBtn').click()},
         {t:'Toggle act / plan mode',h:'switch agent mode',run:async()=>{const cur=document.querySelector('#mode button.on')?.dataset.mode==='plan'?'act':'plan';await api('/api/mode',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:cur})});setMode(cur)}},
