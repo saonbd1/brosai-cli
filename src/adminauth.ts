@@ -78,7 +78,35 @@ export function sessionCookie(token: string): string {
 }
 
 export function clearSessionCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+}
+
+/* ---------------- one-time login tokens ----------------
+ * The OAuth callback can't reliably set the session cookie — it's a
+ * cross-site navigation from accounts.google.com and some browsers drop
+ * cookies set on such responses. Instead we issue a short-lived one-time
+ * token; a same-origin page exchanges it via fetch (first-party, always works).
+ */
+
+const pendingLogins = new Map<string, number>(); // gt -> expiry ms
+const LOGIN_TOKEN_TTL = 60_000;
+
+export function issueLoginToken(): string {
+  const gt = crypto.randomUUID();
+  pendingLogins.set(gt, Date.now() + LOGIN_TOKEN_TTL);
+  // opportunistic sweep
+  if (pendingLogins.size > 500) for (const [k, exp] of pendingLogins) if (exp < Date.now()) pendingLogins.delete(k);
+  return gt;
+}
+
+export function consumeLoginToken(gt: string): boolean {
+  const exp = pendingLogins.get(gt);
+  pendingLogins.delete(gt);
+  return exp !== undefined && exp >= Date.now();
+}
+
+export function adminSessionCookieValue(): string {
+  return sessionCookie(makeAdminToken());
 }
 
 /* ---------------- OAuth flow ---------------- */
@@ -153,10 +181,8 @@ export async function handleGoogleCallback(req: IncomingMessage, res: ServerResp
     if (!whitelist().has(email)) { log("not whitelisted:", email, "list:", [...whitelist()].join(",")); return fail("this account is not authorized"); }
     log("whitelisted, issuing session for", email);
 
-    redirect(res, "/", [
-      sessionCookie(makeAdminToken()),
-      `${STATE_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
-    ]);
+    const gt = issueLoginToken();
+    redirect(res, `/auth/complete?gt=${gt}`, `${STATE_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   } catch {
     return fail("sign-in failed — try again");
   }

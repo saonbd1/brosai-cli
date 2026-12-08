@@ -7,6 +7,7 @@ import { loadSession } from "./session.ts";
 import {
   adminAuthEnabled, validAdminToken, clearSessionCookie,
   handleGoogleStart, handleGoogleCallback, LOGIN_HTML,
+  consumeLoginToken, adminSessionCookieValue,
 } from "./adminauth.ts";
 
 export interface WebApproval {
@@ -151,6 +152,23 @@ export function startWebServer(opts: {
     // OAuth handshake + login page are reachable without auth.
     if (googleAuth && req.method === "GET" && url.pathname === "/auth/google") return handleGoogleStart(req, res);
     if (googleAuth && req.method === "GET" && url.pathname === "/auth/google/callback") return handleGoogleCallback(req, res, url);
+    // OAuth completion: same-origin page exchanges the one-time token for the
+    // session cookie via fetch — reliable where cross-site Set-Cookie is dropped.
+    if (googleAuth && req.method === "GET" && url.pathname === "/auth/complete") {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return res.end(`<!DOCTYPE html><html><body style="background:#080d1c;color:#eef2ff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0"><div>Signing you in…</div><script>
+const gt=new URLSearchParams(location.search).get('gt');
+fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({gt})})
+.then(r=>r.json()).then(d=>{location.href=d.ok?'/':'/login?error=session+failed'}).catch(()=>{location.href='/login?error=session+failed'});
+</script></body></html>`);
+    }
+    if (googleAuth && req.method === "POST" && url.pathname === "/api/admin-login") {
+      const body = await readBody();
+      const gt = typeof body.gt === "string" ? body.gt : "";
+      if (!consumeLoginToken(gt)) return json(403, { ok: false, error: "invalid or expired login token" });
+      res.writeHead(200, { "content-type": "application/json", "set-cookie": adminSessionCookieValue() });
+      return res.end(JSON.stringify({ ok: true }));
+    }
     if (req.method === "GET" && url.pathname === "/login") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       return res.end(LOGIN_HTML);
