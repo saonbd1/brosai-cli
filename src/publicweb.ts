@@ -10,6 +10,7 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { PUBLIC_HTML } from "./public.ts";
+import { PRIVACY_HTML, TERMS_HTML } from "./legal.ts";
 import {
   createUser, verifyUser, deleteUser, deleteUserById, getUserById, checkQuota, recordMessage,
   makeSessionToken, userFromSessionToken, validateUsername, validatePassword,
@@ -185,6 +186,14 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
         return res.end(PUBLIC_HTML);
       }
 
+      if (req.method === "GET" && path === "/privacy") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        return res.end(PRIVACY_HTML);
+      }
+      if (req.method === "GET" && path === "/terms") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        return res.end(TERMS_HTML);
+      }
       if (req.method === "GET" && path === "/auth/google") {
         return handleGoogleStart(req, res);
       }

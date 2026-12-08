@@ -95,7 +95,7 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
     <button class="send" id="send">Send</button>
   </div>
   <div class="quota" id="quota"></div>
-  <div class="del"><a href="#" id="delAccount" style="color:var(--dim);font-size:11.5px">delete my account & data</a></div>
+  <div class="del"><a href="/privacy" target="_blank" style="color:var(--dim);font-size:11.5px">privacy</a> · <a href="/terms" target="_blank" style="color:var(--dim);font-size:11.5px">terms</a> · <a href="#" id="delAccount" style="color:var(--dim);font-size:11.5px">delete my account &amp; data</a></div>
 </footer>
 
 <script>
