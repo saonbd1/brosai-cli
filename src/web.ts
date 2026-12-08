@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
+import { VERSION } from "./update.ts";
 import { loadSession } from "./session.ts";
 
 export interface WebApproval {
@@ -156,7 +157,7 @@ export function startWebServer(opts: {
     try {
       if (req.method === "GET" && url.pathname === "/") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-        res.end(DASHBOARD_HTML);
+        res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION));
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/ping") return json(200, { ok: true });
