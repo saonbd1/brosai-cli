@@ -11,7 +11,7 @@ import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvide
 import { readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage } from "./config.ts";
 import { formatCost } from "./pricing.ts";
 import { VERSION, pendingUpdate } from "./update.ts";
-import type { WebApproval } from "./web.ts";
+import type { WebApproval, WebQuestion } from "./web.ts";
 import { compactHistory, estimateTokens } from "./compact.ts";
 import { MarkdownRenderer } from "./markdown.ts";
 import { saveSession, loadSession, listSessions, deleteSession as deleteSessionFile } from "./session.ts";
@@ -51,6 +51,7 @@ interface CliOpts {
   raw: boolean;
   images?: string[];
   approveFn?: (cmd: string) => Promise<boolean>;
+  askFn?: (q: { question: string; options?: string[] }) => Promise<string | null>;
 }
 
 function parseArgs(argv: string[]): { opts: CliOpts; positional: string[]; command?: string } {
@@ -559,6 +560,20 @@ function makeApprover(state: { all: boolean; approved: Set<string> }) {
   };
 }
 
+/** Interactive asker for ask_question: numbered options or free text; "" means nobody answered. */
+async function askUser(q: { question: string; options?: string[] }): Promise<string | null> {
+  if (!process.stdin.isTTY) return null;
+  const opts = q.options?.length ? q.options : [];
+  const list = opts.length ? `\n${opts.map((o, i) => `  ${i + 1}. ${o}`).join("\n")}\n  (number or type your own)` : "";
+  const ans = await ask(`${C.cyan("?")} ${q.question}${list}\n${C.dim(">")} `);
+  if (!ans) return null;
+  if (/^\d+$/.test(ans)) {
+    const n = Number(ans);
+    if (n >= 1 && n <= opts.length) return opts[n - 1];
+  }
+  return ans;
+}
+
 interface Session {
   provider: ResolvedProvider;
   cwd: string;
@@ -666,6 +681,7 @@ async function runTurn(session: Session, prompt: string, opts: CliOpts, extraIma
     signal: hooks?.signal,
     events,
     approve: opts.approveFn ?? (opts.yes ? () => true : makeApprover(session.approveState)),
+    ask: opts.askFn ?? (opts.json ? undefined : askUser),
     onCompacted: (before, after) => { if (!opts.json) console.log(C.dim(`(context compacted: ${before} -> ${after} messages)`)); },
   });
   (events as any).flush?.();
@@ -805,7 +821,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       reprompt(); continue;
     }
     if (input === "/exit" || input === "/quit") break;
-    if (input === "/clear") { session.history = []; console.log(C.dim("history cleared")); reprompt(); continue; }
+    if (input === "/clear") { session.history = []; session.mcpActivated = new Set(); console.log(C.dim("history cleared")); reprompt(); continue; }
     if (input === "/cost") {
       const life = lifetimeUsage();
       console.log(`session: steps=${session.steps} tokens in=${session.usage.input} out=${session.usage.output} est=${formatCost(session.costUsd)}`);
@@ -852,11 +868,16 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       const beforeTok = estimateTokens(session.history);
       console.log(C.dim("compacting context (this calls the model)…"));
       try {
-        session.history = await compactHistory(sideProvider(session.provider), session.history, opts.contextWindow, true, session.provider);
+        const res = await compactHistory(sideProvider(session.provider), session.history, opts.contextWindow, true, session.provider);
+        session.history = res.messages;
         const afterTok = estimateTokens(session.history);
-        console.log(session.history.length !== before || afterTok < beforeTok
-          ? C.green(`context compacted: ${before} -> ${session.history.length} messages (~${beforeTok} -> ~${afterTok} tokens)`)
-          : C.yellow("nothing to compact — history is already minimal"));
+        if (res.action === "truncated") {
+          console.log(C.yellow(`summarization unavailable — hard-truncated to ${res.messages.length} messages (~${afterTok} tokens)`));
+        } else {
+          console.log(res.action === "summarized" || afterTok < beforeTok
+            ? C.green(`context compacted: ${before} -> ${session.history.length} messages (~${beforeTok} -> ~${afterTok} tokens)`)
+            : C.yellow("nothing to compact — history is already minimal"));
+        }
       } catch (e) {
         console.log(C.red(`compact failed: ${e instanceof Error ? e.message : String(e)}`));
       }
@@ -1145,11 +1166,13 @@ async function main(): Promise<void> {
   if (argv[0] === "web") {
     const pi = argv.indexOf("--port");
     const port = Number(pi >= 0 ? argv[pi + 1] : 0) || Number(process.env.BROS_WEB_PORT) || 8420;
-    const { startWebServer, makeWebApprover } = await import("./web.ts");
+    const { startWebServer, makeWebApprover, makeWebAsker } = await import("./web.ts");
     const approvals: WebApproval[] = [];
+    const questions: WebQuestion[] = [];
     const webApproveState = { all: false };
     let approvalNotify: (() => void) | undefined;
     opts.approveFn = makeWebApprover(approvals, webApproveState, (cmd) => opts.yes || isReadOnlyCommand(cmd) || isAllowlisted(cmd), () => approvalNotify?.());
+    opts.askFn = makeWebAsker(questions);
     const control = {
       getState: () => ({
         mode: opts.mode,
@@ -1248,7 +1271,7 @@ async function main(): Promise<void> {
       getHistory: () => session.history
         .filter((m) => m.role === "user" || (m.role === "assistant" && m.content))
         .map((m) => ({ role: m.role, content: m.content ?? "", images: m.images?.length ?? 0 })),
-      newSession: () => { session.history = []; session.sessionFile = undefined; session.todos = []; },
+      newSession: () => { session.history = []; session.sessionFile = undefined; session.todos = []; session.mcpActivated = new Set(); },
       approveAll: () => { webApproveState.all = true; },
       addTodo: (text: string) => {
         session.todos.push({ content: text.slice(0, 300), status: "pending" });
@@ -1265,7 +1288,11 @@ async function main(): Promise<void> {
         if (!saved) return { ok: false, error: "session not found" };
         session.history = saved.history;
         session.sessionFile = file;
-        try { session.provider = { ...session.provider, model: saved.model }; provider = session.provider; } catch {}
+        // Restore the session's model only when staying on the same provider —
+        // model IDs aren't portable (qwen3.6-colibri means nothing to OpenRouter).
+        if (!saved.provider || saved.provider === session.provider.def.id) {
+          try { session.provider = { ...session.provider, model: saved.model }; provider = session.provider; } catch {}
+        }
         const history = saved.history
           .filter((m) => m.role === "user" || (m.role === "assistant" && m.content))
           .map((m) => ({ role: m.role, content: m.content ?? "", images: m.images?.length ?? 0 }));
@@ -1274,7 +1301,7 @@ async function main(): Promise<void> {
       deleteSession: async (file: string) => {
         try {
           if (!deleteSessionFile(String(file))) return { ok: false, error: "session not found" };
-          if (session.sessionFile === file) { session.history = []; session.sessionFile = undefined; session.todos = []; }
+          if (session.sessionFile === file) { session.history = []; session.sessionFile = undefined; session.todos = []; session.mcpActivated = new Set(); }
           return { ok: true };
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -1299,7 +1326,8 @@ async function main(): Promise<void> {
       compact: async () => {
         const before = session.history.length;
         try {
-          session.history = await compactHistory(sideProvider(session.provider), session.history, opts.contextWindow, true, session.provider);
+          const res = await compactHistory(sideProvider(session.provider), session.history, opts.contextWindow, true, session.provider);
+          session.history = res.messages;
           session.sessionFile = saveSession({
             file: session.sessionFile,
             provider: session.provider.def.id,
@@ -1322,6 +1350,7 @@ async function main(): Promise<void> {
     const bridge = startWebServer({
       port,
       approvals,
+      questions,
       control,
       onMessage: async (text, emit, signal) => {
         const events: AgentEvents | undefined = emit

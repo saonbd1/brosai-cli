@@ -1,6 +1,7 @@
 import { chatStream, type ChatMessage, type ToolSpec } from "./providers/index.ts";
 import { compactHistory, estimateTokens, pruneOldToolOutputs } from "./compact.ts";
 import { runTool, toolSpecs, TOOLS, type ToolContext, type ToolDef, type ToolResult } from "./tools/index.ts";
+import { recordStep, stepEstimate } from "./perf.ts";
 import type { ResolvedProvider } from "./secrets.ts";
 
 export interface AgentEvents {
@@ -72,6 +73,9 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
   // it's because the kept tail dominates, and re-summarizing every step just
   // burns tokens without shrinking anything.
   let compactedThisTurn = false;
+  // Per-provider step telemetry: makes slow models legible instead of looking hung.
+  const perfKey = `${opts.provider.def.id}:${opts.provider.model}`;
+  let lastStep: { ms: number; tps: number } | null = null;
 
   while (steps < maxSteps) {
     steps++;
@@ -99,23 +103,30 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
         opts.events?.onStatus?.("compacting context");
         // Pass the full window — compactHistory applies its 0.8 budget factor itself.
         const compacted = await compactHistory(opts.compactProvider ?? opts.provider, rest, opts.contextWindow, false, opts.provider);
-        if (compacted !== rest) {
-          messages.splice(1, messages.length - 1, ...compacted);
-          opts.events?.onText?.("\n\n_(context compacted)_\n\n");
+        if (compacted.action !== "none") {
+          messages.splice(1, messages.length - 1, ...compacted.messages);
+          opts.events?.onText?.(`\n\n_(context ${compacted.action === "summarized" ? "compacted" : "truncated — summarization unavailable"})_\n\n`);
         }
       }
     }
 
-    opts.events?.onStatus?.(`step ${steps}`);
+    const est = stepEstimate(perfKey);
+    const estTxt = est ? ` · ~${Math.max(1, Math.round(est.avgMs / 1000))}s/step` : "";
+    const lastTxt = lastStep ? ` · last ${Math.round(lastStep.ms / 1000)}s${lastStep.tps ? `/${lastStep.tps.toFixed(1)}t/s` : ""}` : "";
+    opts.events?.onStatus?.(`step ${steps}${estTxt}${lastTxt}`);
+    const stepStart = Date.now();
+    let stepIn = 0, stepOut = 0;
     try {
       for await (const ev of chatStream(opts.provider, { messages, tools, signal: opts.signal, maxTokens: opts.maxTokens })) {
         if (ev.type === "text") { turnContent += ev.delta; opts.events?.onText?.(ev.delta); }
         else if (ev.type === "tool_call") toolCalls.push({ id: ev.id, name: ev.name, arguments: ev.arguments });
         else if (ev.type === "usage") {
+          stepIn = ev.input; stepOut = ev.output;
           usage.input += ev.input; usage.output += ev.output;
           usage.cacheRead += ev.cacheRead ?? 0; usage.cacheWrite += ev.cacheWrite ?? 0;
           opts.events?.onUsage?.(ev.input, ev.output);
         }
+        else if (ev.type === "warning") opts.events?.onText?.(`\n\n_⚠ ${ev.message}_\n\n`);
         else if (ev.type === "error") throw new Error(ev.message);
       }
     } catch (e) {
@@ -123,6 +134,11 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
       throw e;
     }
     if (opts.signal?.aborted) { cancelled = true; break; }
+    {
+      const ms = Date.now() - stepStart;
+      recordStep(perfKey, ms, estimateTokens(messages), stepOut);
+      lastStep = { ms, tps: ms > 500 && stepOut > 0 ? stepOut / (ms / 1000) : 0 };
+    }
 
     pushNew({
       role: "assistant",

@@ -2,11 +2,19 @@ import { createServer, type Server } from "node:http";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
+import { loadSession } from "./session.ts";
 
 export interface WebApproval {
   id: number;
   cmd: string;
   resolve: (ok: boolean, all?: boolean) => void;
+}
+
+export interface WebQuestion {
+  id: number;
+  question: string;
+  options?: string[];
+  resolve: (answer: string | null) => void;
 }
 
 export interface WebTodo {
@@ -85,10 +93,12 @@ export interface WebBridge {
 export function startWebServer(opts: {
   port: number;
   approvals: WebApproval[];
+  questions?: WebQuestion[];
   onMessage: WebBridge["onMessage"];
   control?: WebControl;
 }): WebBridge {
   const approvals = opts.approvals;
+  const questions = opts.questions ?? [];
   const ctl = opts.control;
   // One agent turn at a time: concurrent turns would interleave writes to the shared session history.
   let busy = false;
@@ -106,6 +116,7 @@ export function startWebServer(opts: {
     emitApprovals();
   };
   const denyAllApprovals = () => { for (const a of approvals.splice(0)) { emitApprovals(); a.resolve(false); } };
+  const dropAllQuestions = () => { for (const q of questions.splice(0)) q.resolve(null); };
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -172,6 +183,15 @@ export function startWebServer(opts: {
         res.on("close", () => { clearInterval(hb); approvalSubs.delete(res); });
         return;
       }
+      if (req.method === "GET" && url.pathname === "/api/questions") {
+        return json(200, questions.map((q) => ({ id: q.id, question: q.question, options: q.options ?? [] })));
+      }
+      if (req.method === "POST" && url.pathname === "/api/question") {
+        const { id, answer, skip } = await readBody();
+        const q = questions.find((x) => x.id === id);
+        if (q) { questions.splice(questions.indexOf(q), 1); q.resolve(skip ? null : String(answer ?? "").slice(0, 4000) || null); }
+        return json(200, { ok: true });
+      }
       if (req.method === "GET" && url.pathname === "/api/state") {
         return json(200, ctl ? ctl.getState() : { mode: "act", provider: null, providers: [], mcp: [] });
       }
@@ -200,6 +220,18 @@ export function startWebServer(opts: {
       }
       if (req.method === "GET" && url.pathname === "/api/history" && ctl?.getHistory) {
         return json(200, { history: ctl.getHistory() });
+      }
+      // Read-only session preview — safe while the agent is busy (unlike
+      // POST /api/session load, which swaps the active session's history).
+      if (req.method === "GET" && url.pathname === "/api/session/history") {
+        const file = url.searchParams.get("file") ?? "";
+        if (!file || file.includes("..") || /[/\\]/.test(file)) return json(400, { error: "invalid file" });
+        const saved = loadSession(file);
+        if (!saved) return json(404, { error: "session not found" });
+        const history = saved.history
+          .filter((m) => m.role === "user" || (m.role === "assistant" && m.content))
+          .map((m) => ({ role: m.role, content: m.content ?? "", images: m.images?.length ?? 0 }));
+        return json(200, { ok: true, history, provider: saved.provider, model: saved.model });
       }
       if (req.method === "GET" && url.pathname === "/api/skills" && ctl?.listSkills) {
         return json(200, { skills: ctl.listSkills() });
@@ -285,7 +317,7 @@ export function startWebServer(opts: {
         if (stream) {
           const ac = new AbortController();
           // A cancelled/closed stream must also release any approval the agent is waiting on, or the turn hangs forever.
-          ac.signal.addEventListener("abort", denyAllApprovals, { once: true });
+          ac.signal.addEventListener("abort", () => { denyAllApprovals(); dropAllQuestions(); }, { once: true });
           res.on("close", () => { if (!res.writableFinished) ac.abort(); });
           res.writeHead(200, {
             "content-type": "text/event-stream; charset=utf-8",
@@ -338,6 +370,16 @@ export function startWebServer(opts: {
     notifyApprovals: emitApprovals,
     close: () => server.close(),
   };
+}
+
+/** Asker that queues questions for the web UI; resolves null when skipped or the stream aborts. */
+export function makeWebAsker(questions: WebQuestion[]) {
+  let nextId = 1;
+  return (q: { question: string; options?: string[] }) =>
+    new Promise<string | null>((resolve) => {
+      const id = nextId++;
+      questions.push({ id, question: q.question.slice(0, 1000), options: q.options?.slice(0, 8), resolve });
+    });
 }
 
 /** Approver that queues requests for the web UI instead of prompting on a TTY. */

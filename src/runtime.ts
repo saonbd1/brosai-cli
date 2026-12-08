@@ -8,6 +8,7 @@ import { estimateCost } from "./pricing.ts";
 import { compactHistory } from "./compact.ts";
 import { saveSession } from "./session.ts";
 import { createCheckpoint } from "./checkpoint.ts";
+import { invalidateFileListCache } from "./tools/fast.ts";
 import { createRunLogger, teeEvents, logsDir } from "./runlog.ts";
 import { join } from "node:path";
 import type { ChatMessage } from "./providers/index.ts";
@@ -20,7 +21,7 @@ export const SUBAGENT_ACT_PROMPT = `${SYSTEM_PROMPT}\n\nYou are a sub-agent spaw
 
 export const SUBAGENT_EXPLORE_PROMPT = `You are a read-only exploration sub-agent. Investigate the workspace using read_file, glob, grep, and list_dir only — make NO changes. Report concise findings: relevant files, how things work, and answers to the delegated question.`;
 
-export const READONLY_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "todo_write", "load_skill"]);
+export const READONLY_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "todo_write", "load_skill", "ask_question"]);
 
 /** MCP servers with at most this many tools stay always-on; bigger ones need mcp_activate. */
 export const MCP_LAZY_MIN_TOOLS = 12;
@@ -65,6 +66,8 @@ export interface TurnOptions {
   images?: string[];
   signal?: AbortSignal;
   approve: (cmd: string) => Promise<boolean> | boolean;
+  /** Interactive question channel; absent in headless/sub-agent contexts. */
+  ask?: (q: { question: string; options?: string[] }) => Promise<string | null>;
   events?: AgentEvents;
   onCompacted?: (before: number, after: number) => void;
 }
@@ -73,6 +76,8 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
   if (!session.provider) throw new Error("No provider configured");
   const provider = session.provider;
   const contextWindow = opts.contextWindow ?? 32768;
+  // Files may have changed outside the agent (editor, git, other tools) since the last turn.
+  invalidateFileListCache();
 
   if (!opts.noCheckpoint && session.mode !== "plan") {
     await createCheckpoint(session.cwd, prompt);
@@ -94,12 +99,20 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     log.record("approval", { cmd: cmd.slice(0, 500), ok: Boolean(ok) });
     return ok;
   };
+  const ask = opts.ask
+    ? async (q: { question: string; options?: string[] }) => {
+        const answer = await opts.ask!(q);
+        log.record("question", { question: q.question.slice(0, 500), options: q.options, answer: answer?.slice(0, 500) ?? null });
+        return answer;
+      }
+    : undefined;
   if (session.mode !== "plan" && session.history.length > 6) {
     const before = session.history.length;
-    session.history = await compactHistory(side, session.history, contextWindow, false, provider);
-    if (session.history.length !== before) {
-      log.record("compaction", { before, after: session.history.length });
-      opts.onCompacted?.(before, session.history.length);
+    const res = await compactHistory(side, session.history, contextWindow, false, provider);
+    if (res.action !== "none") {
+      session.history = res.messages;
+      log.record("compaction", { before, after: res.messages.length, action: res.action });
+      opts.onCompacted?.(before, res.messages.length);
     }
   }
 
@@ -126,6 +139,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     signal: opts.signal,
     ctx: {
       approve,
+      ask,
       todos: session.todos,
       mcp: session.mcpCtl,
       subagent: async (sp: string, readOnly: boolean) => {

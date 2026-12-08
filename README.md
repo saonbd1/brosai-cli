@@ -175,6 +175,8 @@ The dashboard's **Skills** tab (right panel) offers the same thing with a file p
 - **MCP** servers connect in parallel at startup (≈ the slowest server; one failure doesn't block the rest), and `mcp_add`/`mcp_remove` hot-sync only the changed server's connection. Bridged tools stay in config order so the prompt prefix — and its cache — survives MCP changes.
 - **Prompt caching** — Anthropic gets explicit `cache_control` breakpoints (system, tools, last message) so each step reuses the previous cached prefix; OpenAI gets a stable `prompt_cache_key`; OpenRouter/DeepSeek cache automatically. Cache tokens are priced correctly in `/cost`. (Cerebras/Groq have no prompt caching — token-frugal tool outputs are the lever there.)
 - Env: `BROSAI_NO_RG=1` disables the ripgrep path.
+- **Privacy:** `web_fetch` retries blocked or JS-only HTML pages through the `r.jina.ai` reader proxy, but never for private hosts, URLs with credentials, or token-like query/fragment parameters (see `src/tools/netguard.ts`). `BROSAI_NO_READER_PROXY=1` turns the proxy off completely.
+- **Run logs** (`~/.brosai/logs`, `0600`): credentials are redacted before writing; logs older than 30 days (`BROSAI_LOG_RETENTION_DAYS`) are pruned and the folder is capped at 200 MB (`BROSAI_LOG_MAX_MB`); `0` disables either policy. Session files (`~/.brosai/sessions`) are not redacted.
 
 ## Usage
 

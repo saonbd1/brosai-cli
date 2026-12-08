@@ -47,7 +47,7 @@ async function walkFiles(base: string, maxFiles: number): Promise<string[]> {
 // Workspace file lists change rarely relative to how often glob/list_dir ask for
 // them, so cache briefly. Mutating tools (write/edit/patch/move/run_command/MCP)
 // call invalidateFileListCache(); the TTL is a safety net for out-of-band edits.
-const FILE_LIST_TTL_MS = 60_000;
+const FILE_LIST_TTL_MS = 15_000; // runRuntimeTurn also drops the cache at the start of every turn
 const fileListCache = new Map<string, { ts: number; files: string[] }>();
 
 export function invalidateFileListCache(): void {

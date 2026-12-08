@@ -108,6 +108,48 @@ function patternToRegex(pattern: string): RegExp {
 **Fix:**
 
 ```ts
+/** Locate old_string in content, trying progressively looser matches. Returns splice coords or a miss reason. */
+function locateEdit(content: string, oldS: string): { start: number; len: number } | { ambiguous: number } | null {
+  // 1) exact
+  let first = content.indexOf(oldS);
+  if (first >= 0) {
+    if (content.indexOf(oldS, first + oldS.length) >= 0) {
+      let count = 2, at = content.indexOf(oldS, first + oldS.length);
+      while ((at = content.indexOf(oldS, at + oldS.length)) >= 0) count++;
+      return { ambiguous: count };
+    }
+    return { start: first, len: oldS.length };
+  }
+  // 2) read_file prints "N\t<line>" gutters — models sometimes copy them into old_string
+  const guttered = oldS.split("\n").map((l) => l.replace(/^\s*\d+\t/, "")).join("\n");
+  if (guttered !== oldS) {
+    const hit = locateEdit(content, guttered);
+    if (hit && "start" in hit) return hit;
+    if (hit && "ambiguous" in hit) return hit;
+  }
+  // 3) whitespace-flexible: trailing spaces and indentation may differ from what the model saw
+  const probe = guttered !== oldS ? guttered : oldS;
+  const flex = new RegExp(probe.replace(/\r\n/g, "\n").split("\n").map(escRe).join("[ \\t]*\\r?\\n[ \\t]*"), "g");
+  let m: RegExpExecArray | null, count = 0, found: { start: number; len: number } | null = null;
+  while ((m = flex.exec(content))) {
+    count++;
+    if (count === 1) found = { start: m.index, len: m[0].length };
+    if (count > 1) return { ambiguous: count };
+    if (m[0].length === 0) flex.lastIndex++;
+  }
+  return found;
+}
+```
+
+`edit_file` tool:
+
+```ts
+    async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      const p = safePath(ctx, args.path);
+      if (!existsSync(p)) {
+        const hint = await pathHint(ctx, args.path);
+        return { ok: false, output: `File not found: ${args.path}${hint ? `. ${hint}` : ""}` };
+      }
       const content = readFileSync(p, "utf8");
       let oldS: string = args.old_string, newS: string = args.new_string;
       // CRLF files: the model sees/produces LF-only text, so match and write in the file's own line endings
@@ -115,18 +157,17 @@ function patternToRegex(pattern: string): RegExp {
         oldS = oldS.replace(/\n/g, "\r\n"); newS = newS.replace(/\r?\n/g, "\r\n");
       }
       if (!oldS) return { ok: false, output: "old_string must not be empty" };
-      const first = content.indexOf(oldS);
-      if (first < 0) return { ok: false, output: "old_string not found in file" };
-      if (content.indexOf(oldS, first + oldS.length) >= 0) {
-        let count = 2, at = content.indexOf(oldS, first + oldS.length);
-        while ((at = content.indexOf(oldS, at + oldS.length)) >= 0) count++;
-        return { ok: false, output: `old_string appears ${count} times; provide more context` };
-      }
+      const hit = locateEdit(content, oldS);
+      if (!hit) return { ok: false, output: `old_string not found in file. ${editMissHint(content, oldS)}` };
+      if ("ambiguous" in hit) return { ok: false, output: `old_string appears ${hit.ambiguous} times; provide more context` };
       // slice-splice: no regex/replacement-pattern semantics at all
-      writeAtomic(p, content.slice(0, first) + newS + content.slice(first + oldS.length));
+      writeAtomic(p, content.slice(0, hit.start) + newS + content.slice(hit.start + hit.len));
+      invalidateFileListCache();
+      return { ok: true, output: `Edited ${relative(ctx.cwd, p)}` };
+    },
 ```
 
-Rule: never feed model/user text to `String.replace` as the replacement; use `indexOf` + `slice` (or a function replacer).
+Rule: never feed model/user text to `String.replace` as the replacement; locate with `indexOf`/regex, then `slice` (the splice line above).
 
 **Verify:** `tests/bugfix.test.ts` (`edit_file literal $ preserved`), `tests/perf.test.ts` (`edit_file matches LF input against CRLF file`).
 
@@ -163,12 +204,14 @@ Rule: never feed model/user text to `String.replace` as the replacement; use `in
         cancelled = true;
         for (; i < toolCalls.length; i++) {
           const tc = toolCalls[i];
-          messages.push({ role: "tool", tool_call_id: tc.id, name: tc.name, content: "Cancelled by user before this tool ran" });
+          pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: "Cancelled by user before this tool ran" });
         }
         break;
       }
       let j = i + 1;
-      if (parallelSafe(toolCalls[i])) while (j < toolCalls.length && parallelSafe(toolCalls[j])) j++;
+      // Consecutive read-only calls run concurrently, capped at MAX_PARALLEL per
+      // batch; state-changing calls break the batch and run strictly in order.
+      if (parallelSafe(toolCalls[i])) while (j < toolCalls.length && j - i < MAX_PARALLEL && parallelSafe(toolCalls[j])) j++;
       const batch = toolCalls.slice(i, j);
       for (const tc of batch) opts.events?.onToolStart?.(tc.name, tc.arguments);
       const results = batch.length === 1
@@ -176,7 +219,7 @@ Rule: never feed model/user text to `String.replace` as the replacement; use `in
         : await Promise.all(batch.map((tc) => runTool(tc.name, tc.arguments, ctx)));
       batch.forEach((tc, k) => {
         opts.events?.onToolEnd?.(tc.name, results[k]);
-        messages.push({ role: "tool", tool_call_id: tc.id, name: tc.name, content: results[k].output });
+        pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: results[k].output });
       });
       i = j;
       if (opts.signal?.aborted) cancelled = true;
@@ -421,10 +464,15 @@ async function walkFiles(base: string, maxFiles: number): Promise<string[]> {
 ```ts
 /** Files under `base`, as paths relative to `cwd` (posix separators), sorted. Includes dotfiles. */
 export async function listWorkspaceFiles(cwd: string, base: string, maxFiles = 300_000): Promise<string[]> {
+  const key = `${cwd}${base}${maxFiles}`;
+  const hit = fileListCache.get(key);
+  if (hit && Date.now() - hit.ts < FILE_LIST_TTL_MS) return hit.files;
   const rel = (await gitFiles(base)) ?? (await walkFiles(base, maxFiles));
   const prefix = posix(relative(cwd, base));
   const out = prefix ? rel.map((f) => `${prefix}/${f}`) : rel;
   out.sort();
+  if (fileListCache.size >= 32) fileListCache.delete(fileListCache.keys().next().value!);
+  fileListCache.set(key, { ts: Date.now(), files: out });
   return out;
 }
 ```
@@ -604,7 +652,7 @@ export async function grepWorkspace(o: GrepOptions, globToRegex: (g: string) => 
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       try { new RegExp(args.pattern); } catch (e) {
         // JS regex rejected it; ripgrep may still accept it (e.g. (?i) flags), so only fail when rg is unavailable
-        if (!(await import("./fast.ts")).hasRipgrep()) return { ok: false, output: `Bad regex: ${e}` };
+        if (!hasRipgrep()) return { ok: false, output: `Bad regex: ${e}` };
       }
       const abs = args.path ? safePath(ctx, args.path) : ctx.cwd;
       if (!existsSync(abs)) return { ok: false, output: `Not found: ${args.path}` };
@@ -693,10 +741,13 @@ export function readLineRange(path: string, offset: number, limit: number, maxCh
 ```ts
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       const p = safePath(ctx, args.path);
-      if (!existsSync(p)) return { ok: false, output: `File not found: ${args.path}` };
+      if (!existsSync(p)) {
+        const hint = await pathHint(ctx, args.path);
+        return { ok: false, output: `File not found: ${args.path}${hint ? `. ${hint}` : ""}` };
+      }
       if (statSync(p).isDirectory()) return { ok: false, output: `${args.path} is a directory; use list_dir` };
       try {
-        const r = readLineRange(p, Number(args.offset) || 1, Number(args.limit) || 2000);
+        const r = readLineRange(p, Number(args.offset) || 1, Number(args.limit) || 2000, MAX_OUTPUT);
         if (!r.lines.length) return { ok: true, output: r.size === 0 ? "(empty file)" : `(no lines in range; file has fewer than ${r.first} lines)` };
         const body = r.lines.map((l, i) => `${r.first + i}\t${l}`).join("\n");
         const next = r.first + r.lines.length;
@@ -828,10 +879,12 @@ export async function runShell(command: string, cwd: string, timeoutMs: number, 
       if (ctx.approve && !(await ctx.approve(args.command))) return { ok: false, output: "Command denied by user" };
       const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
       const r = await runShell(String(args.command), ctx.cwd, timeout, ctx.signal);
+      invalidateFileListCache(); // commands can create/delete/rename files
       const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : ""].filter(Boolean).join("\n");
+      const hint = r.code !== 0 && !r.timedOut && !r.cancelled ? commandHint(r) : "";
       return {
         ok: r.code === 0 && !r.timedOut && !r.cancelled,
-        output: `$ ${args.command}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
+        output: `$ ${args.command}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}${hint ? "\n" + hint : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
       };
     },
 ```
@@ -876,8 +929,8 @@ export async function readBodyCapped(res: Response, maxBytes: number): Promise<{
 In the tool:
 
 ```ts
-        const body = await readBodyCapped(res, 2_000_000);
-        const note = body.truncated ? "\n…[page larger than 2 MB; only the beginning was read]" : "";
+    const body = await readBodyCapped(res, 2_000_000);
+          const body = await readBodyCapped(res, 2_000_000);
 ```
 
 **Verify:** A `web_fetch` of a 60 MB stream now returns in about 2 s (see the benchmark script `brosai-bench.ts` if you kept it).
@@ -895,7 +948,8 @@ In the tool:
 **Fix:**
 
 ```ts
-const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch"]);
+const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill", "web_search"]);
+const MAX_PARALLEL = 5;
 
 /** True when a call cannot change workspace state and never prompts, so it may run alongside its neighbours. */
 function parallelSafe(tc: { name: string; arguments: string }): boolean {
@@ -905,7 +959,7 @@ function parallelSafe(tc: { name: string; arguments: string }): boolean {
 }
 ```
 
-The batch loop is shown in section 4 (the same loop also handles cancellation).
+The batch loop (capped at `MAX_PARALLEL`) is shown in section 4 (the same loop also handles cancellation).
 
 **Verify:** `tests/perf.test.ts` (`fetch,fetch | write | fetch,fetch -> two concurrent batches`, order preserved).
 
@@ -966,24 +1020,20 @@ bash skills/brosai-fix-playbook/check.sh
 **Fix:**
 
 ```ts
-/**
- * The file `brosai update` may replace: only a compiled brosai binary.
- * Running from source (node/bun + cli.ts) must never be overwritten (argv[1] is the source file there).
- */
+/** The file `brosai update` may replace: only a compiled brosai binary — never node/bun running source. */
 export function updateTarget(execPath: string = process.execPath): string | null {
   const base = execPath.split(/[\\/]/).pop()!.toLowerCase().replace(/\.exe$/, "");
   if (base === "node" || base === "bun" || base === "nodejs") return null;
   return execPath;
 }
-
-/** Download and install the latest release binary over the running executable. */
-export async function selfUpdate(): Promise<string> {
-  const target = updateTarget();
-  if (!target) return "running from source - update with: git pull   (or reinstall the release binary)";
-  if (process.platform === "darwin") return "no prebuilt macOS binary is published; update from source with: git pull";
 ```
 
-The install step uses `renameSync(tmp, target)` (atomic) with no non-atomic fallback.
+Used at the top of `selfUpdate()`:
+
+```ts
+  if (!updateTarget()) return "running from source — update with: git pull (or reinstall the release binary)";
+  if (process.platform === "darwin") return "no prebuilt macOS binary is published; update from source with: git pull";
+```
 
 **Verify:** `tests/fixes.test.ts` (`update from source: refuses and leaves cli.ts intact`, `update as compiled binary: replaces it atomically`).
 
@@ -1022,7 +1072,7 @@ export function makeWebApprover(approvals: WebApproval[], state: { all: boolean 
 
 ```ts
 /** Approver that queues requests for the web UI instead of prompting on a TTY. */
-export function makeWebApprover(approvals: WebApproval[], state: { all: boolean }, autoApprove?: (cmd: string) => boolean) {
+export function makeWebApprover(approvals: WebApproval[], state: { all: boolean }, autoApprove?: (cmd: string) => boolean, onPending?: () => void) {
   let nextId = 1; // monotonic: a stale click on an old id can never approve a newer command
   return (cmd: string) =>
     new Promise<{ ok: boolean; all?: boolean }>((resolve) => {
@@ -1036,6 +1086,7 @@ export function makeWebApprover(approvals: WebApproval[], state: { all: boolean 
           resolve({ ok, all });
         },
       });
+      onPending?.();
     }).then((r) => r.ok);
 }
 ```
@@ -1043,7 +1094,7 @@ export function makeWebApprover(approvals: WebApproval[], state: { all: boolean 
 Wiring in `cli.ts`:
 
 ```ts
-    opts.approveFn = makeWebApprover(approvals, { all: false }, (cmd) => opts.yes || isReadOnlyCommand(cmd) || isAllowlisted(cmd));
+    opts.approveFn = makeWebApprover(approvals, webApproveState, (cmd) => opts.yes || isReadOnlyCommand(cmd) || isAllowlisted(cmd), () => approvalNotify?.());
 ```
 
 **Verify:** `tests/fixes.test.ts` (`web approver auto-approves read-only commands`, `ids are monotonic`).
@@ -1063,7 +1114,20 @@ Wiring in `cli.ts`:
 ```ts
   // One agent turn at a time: concurrent turns would interleave writes to the shared session history.
   let busy = false;
-  const denyAllApprovals = () => { for (const a of approvals.splice(0)) a.resolve(false); };
+  // SSE subscribers for live approval-list updates (replaces client-side polling).
+  const approvalSubs = new Set<import("node:http").ServerResponse>();
+  const approvalList = () => approvals.map((a) => ({ id: a.id, cmd: a.cmd }));
+  const emitApprovals = () => {
+    if (!approvalSubs.size) return;
+    const data = `event: approvals\ndata: ${JSON.stringify(approvalList())}\n\n`;
+    for (const s of approvalSubs) { try { s.write(data); } catch { approvalSubs.delete(s); } }
+  };
+  const dropApproval = (a: WebApproval) => {
+    const i = approvals.indexOf(a);
+    if (i >= 0) approvals.splice(i, 1);
+    emitApprovals();
+  };
+  const denyAllApprovals = () => { for (const a of approvals.splice(0)) { emitApprovals(); a.resolve(false); } };
 ```
 
 Message endpoint:
@@ -1119,7 +1183,7 @@ let updateCheck: Promise<void> = Promise.resolve();
 ```ts
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([updateCheck, new Promise((r) => { waitTimer = setTimeout(r, 2500); })]);
-  clearTimeout(waitTimer); // a dangling timer would keep the process alive for the full 2.5s
+  clearTimeout(waitTimer);
 ```
 
 **Verify:** `time node src/cli.ts doctor` with a cached update check: well under 0.5 s.
@@ -1147,14 +1211,17 @@ let updateCheck: Promise<void> = Promise.resolve();
 function guessContextWindow(providerId: string, model: string): number {
   const m = model.toLowerCase();
   if (/claude/.test(m) || providerId === "anthropic") return 200_000;
+  if (/gpt-oss/.test(m)) return 131_072;
   if (/gpt-4o|gpt-4\.1|gpt-5|\bo[134]\b|gemini/.test(m)) return 128_000;
+  if (/qwen/.test(m)) return 65_536;
   if (/deepseek/.test(m)) return 64_000;
-  return 32_768; // local/unknown models (ollama etc.) keep the safe default
+  if (/nemotron|gemma/.test(m)) return 262_144;
+  return 32_768;
 }
 ```
 
 ```ts
-  if (!process.env.BROSAI_CONTEXT_WINDOW && !argv.includes("--context-window")) opts.contextWindow = guessContextWindow(provider.def.id, provider.model);
+
 ```
 
 **Verify:** `tests/fixes.test.ts` (`context window: claude 200k, gpt-5 128k, deepseek 64k, local 32k`).
@@ -1185,3 +1252,285 @@ function guessContextWindow(providerId: string, model: string): number {
 The same two lines (`clearInterval(typing); running = null;`) precede the error reply in the `catch` branch.
 
 **Verify:** `tests/telegram.test.ts` under CPU load (the test also waits for each turn's footer before sending the next prompt).
+
+---
+
+## 22. `web_fetch` leaked private URLs to a third-party reader proxy
+
+**Files:** `src/tools/netguard.ts` (new), `src/tools/index.ts`
+
+**Problem.** A short JSON reply from `http://127.0.0.1:PORT/internal/api?token=SECRET123` was re-sent to `https://r.jina.ai/...` (verified), and any short reply from a public API triggered the same extra third-party request.
+
+**Why.** The "thin content" fallback ran for every response under 80 characters regardless of type or host, and `fetchViaJina` had no privacy gate. Fix: one choke point (`canUseReaderProxy`) inside `fetchViaJina` that refuses private/internal hosts, credentials in the URL, and token-like query/fragment parameters; the fragment is stripped before sending; the thin-content retry is limited to HTML pages; `BROSAI_NO_READER_PROXY=1` disables the proxy entirely.
+
+**Before (buggy):**
+
+```ts
+async function fetchViaJina(u: URL): Promise<{ text: string; truncated: boolean } | null> {
+  try {
+    const res = await fetch(`https://r.jina.ai/${u.toString()}`, {
+      signal: AbortSignal.timeout(30_000),
+```
+```ts
+        if (!usedJina && text.trim().length < 80) {
+```
+
+**Fix:**
+
+```ts
+/**
+ * Decides whether a URL may be forwarded to a third-party reader proxy (r.jina.ai).
+ * Anything that looks private or credential-bearing must never leave this machine.
+ * Opt out completely with BROSAI_NO_READER_PROXY=1.
+ */
+
+const PRIVATE_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home", ".corp", ".intranet", ".localdomain", ".home.arpa"];
+
+/** Query/fragment parameter names that usually carry credentials or one-time codes. */
+const SENSITIVE_PARAM =
+  /(^|[-_.])(token|tokens|key|secret|password|passwd|pwd|auth|authorization|signature|sig|session|sessionid|sid|code|credential|credentials|cred|jwt|bearer|otp|nonce|apikey|accesstoken|refreshtoken|authtoken|idtoken)([-_.]|$)|^x-amz-|^x-goog-|^x-ms-|^sv$|^se$|^sp$/i;
+
+function ipv4Parts(h: string): number[] | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return null;
+  const p = m.slice(1).map(Number);
+  return p.every((n) => n <= 255) ? p : null;
+}
+
+function privateV4([a, b, c]: number[]): boolean {
+  return (
+    a === 0 || a === 10 || a === 127 || a >= 224 ||            // this-net, private, loopback, multicast/reserved
+    (a === 100 && b >= 64 && b <= 127) ||                      // CGNAT
+    (a === 169 && b === 254) ||                                // link-local / cloud metadata
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && c === 0) ||
+    (a === 198 && (b === 18 || b === 19))
+  );
+}
+
+/** True when the host is not a public, resolvable internet name or address. */
+export function isPrivateHost(hostname: string): boolean {
+  let h = hostname.trim().toLowerCase();
+  if (h.startsWith("[") && h.endsWith("]")) return true; // every IPv6 literal: never forward (private ranges, mapped IPv4, ...)
+  if (h.includes(":")) return true;
+  h = h.replace(/\.$/, "");
+  if (!h) return true;
+  if (h === "localhost" || PRIVATE_SUFFIXES.some((s) => h.endsWith(s))) return true;
+  const v4 = ipv4Parts(h);
+  if (v4) return privateV4(v4);
+  if (!h.includes(".")) return true; // single-label names (intranet, nas, router) are internal
+  return false;
+}
+
+/** True if any query or fragment parameter name looks like a credential. */
+export function hasSensitiveParams(u: URL): boolean {
+  const names: string[] = [];
+  for (const k of u.searchParams.keys()) names.push(k);
+  if (u.hash.length > 1) {
+    const frag = u.hash.slice(1);
+    if (frag.includes("=")) for (const part of frag.split("&")) names.push(decodeURIComponent(part.split("=")[0] ?? "").trim());
+  }
+  return names.some((n) => SENSITIVE_PARAM.test(n));
+}
+
+export function canUseReaderProxy(u: URL, env: Record<string, string | undefined> = process.env): boolean {
+  if (env.BROSAI_NO_READER_PROXY === "1") return false;
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  if (u.username || u.password) return false;
+  if (isPrivateHost(u.hostname)) return false;
+  if (hasSensitiveParams(u)) return false;
+  return true;
+}
+```
+
+In `src/tools/index.ts`:
+
+```ts
+async function fetchViaJina(u: URL): Promise<{ text: string; truncated: boolean } | null> {
+  // Privacy gate: private hosts, credentials in the URL, or token-like parameters never go to a third party.
+  if (!canUseReaderProxy(u)) return null;
+  try {
+    const target = new URL(u.toString());
+    target.hash = ""; // fragments can carry tokens and are never needed server-side
+    const res = await fetch(`https://r.jina.ai/${target.toString()}`, {
+      signal: AbortSignal.timeout(30_000),
+```
+```ts
+        let wasHtml = false; // only HTML pages are worth a reader-proxy retry; short JSON/text replies are simply short
+            wasHtml = ct.includes("html") || looksLikeHtml(body.text);
+        if (!usedJina && wasHtml && text.trim().length < 80) {
+```
+
+**Verify:** `tests/privacy.test.ts` (32-URL guard table + 10 mocked-network `web_fetch` cases: private/token/credential/fragment/intranet/opt-out, and that public thin HTML and 403 pages still use the proxy).
+
+---
+
+## 23. The workspace file list could be stale for 60 seconds
+
+**Files:** `src/runtime.ts`, `src/tools/fast.ts`
+
+**Problem.** A file created outside the agent (editor, git, another process) was invisible to `glob`/`grep` until a 60 s cache expired (verified: turn 2 listed only `a.txt` after `b.txt` was created between turns).
+
+**Why.** The cache is only dropped by the agent's own mutating tools. Fix: also drop it at the start of every turn, and shorten the safety-net TTL to 15 s for edits made *during* a turn.
+
+**Before (buggy):**
+
+```ts
+const FILE_LIST_TTL_MS = 60_000;
+```
+
+**Fix:**
+
+```ts
+const FILE_LIST_TTL_MS = 15_000; // runRuntimeTurn also drops the cache at the start of every turn
+```
+```ts
+  // Files may have changed outside the agent (editor, git, other tools) since the last turn.
+  invalidateFileListCache();
+```
+
+**Verify:** `tests/cache-logs.test.ts` (end-to-end through `runRuntimeTurn` with a mock LLM: turn 2 must see the out-of-band file).
+
+---
+
+## 24. Run logs: secrets on disk and no retention
+
+**Files:** `src/runlog.ts`
+
+**Problem.** `~/.brosai/logs` kept full prompts and tool outputs forever. Those can contain API keys, tokens, passwords and private keys (for example the output of `cat .env`), and the folder grew without bound.
+
+**Why.** Raw strings were written as-is and nothing ever deleted a log. Fix: redact known credential shapes *before* serialising (so secrets inside nested JSON strings are caught), create files `0600`, rotate a session log above 25 MB, and prune by age (30 days) and total size (200 MB), always keeping the newest 20 files and the current one. Pruning runs at most once per process and once per 6 hours. Tunable with `BROSAI_LOG_RETENTION_DAYS` and `BROSAI_LOG_MAX_MB` (0 disables). Session files (`sessions/*.json`) are not covered.
+
+**Before (buggy):**
+
+```ts
+    try { appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), ...obj }) + "\n"); } catch {}
+```
+
+**Fix:**
+
+```ts
+/* ------------------------------------------------------------------ */
+/* Secret redaction: logs keep prompts and tool output, which can hold credentials */
+/* ------------------------------------------------------------------ */
+
+const REDACTIONS: Array<[RegExp, string]> = [
+  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[REDACTED:private-key]"],
+  [/\bsk-(?:ant-|proj-|or-v1-)?[A-Za-z0-9_-]{16,}/g, "[REDACTED:api-key]"],
+  [/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}\b/g, "[REDACTED:github-token]"],
+  [/\bgithub_pat_[A-Za-z0-9_]{40,}\b/g, "[REDACTED:github-token]"],
+  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, "[REDACTED:aws-key-id]"],
+  [/\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g, "[REDACTED:slack-token]"],
+  [/\bAIza[0-9A-Za-z_-]{35}\b/g, "[REDACTED:google-key]"],
+  [/\b\d{8,10}:[A-Za-z0-9_-]{35}\b/g, "[REDACTED:telegram-token]"],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[REDACTED:jwt]"],
+  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]{16,}/gi, "$1 [REDACTED]"],
+  [/(https?:\/\/)[^\s\/:@]+:[^\s\/@]+@/g, "$1[REDACTED]@"],
+  // NAME=value / "name": "value" for credential-looking names (value >= 8 chars to avoid noise like max_tokens=4096).
+  // Name affixes are BOUNDED ({0,40}): an open-ended prefix is quadratic on long base64-like runs.
+  [/\b([A-Za-z0-9_.-]{0,40}(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|private[_-]?key|access[_-]?key|authorization)[A-Za-z0-9_.-]{0,40})(["']?\s*[:=]\s*["']?)([^\s"',;&]{8,})/gi, "$1$2[REDACTED]"],
+];
+
+export function redactSecrets(s: string): string {
+  let out = s;
+  for (const [re, rep] of REDACTIONS) out = out.replace(re, rep);
+  return out;
+}
+
+function redactDeep(v: unknown, depth = 0): unknown {
+  if (typeof v === "string") return redactSecrets(v);
+  if (depth > 6 || v == null || typeof v !== "object") return v;
+  if (Array.isArray(v)) return v.map((x) => redactDeep(x, depth + 1));
+  const o: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) o[k] = redactDeep(x, depth + 1);
+  return o;
+}
+
+/* ------------------------------------------------------------------ */
+/* Retention: logs must not grow forever */
+/* ------------------------------------------------------------------ */
+
+export interface PruneOptions { maxAgeDays?: number; maxTotalMB?: number; keepNewest?: number; protect?: string; now?: number }
+export interface PruneResult { deleted: number; freedBytes: number; kept: number }
+
+const envNum = (v: string | undefined, d: number) => {
+  const n = Number(v);
+  return v !== undefined && v.trim() !== "" && Number.isFinite(n) && n >= 0 ? n : d;
+};
+
+/**
+ * Delete old run logs. Defaults: older than 30 days (BROSAI_LOG_RETENTION_DAYS, 0 = never by age),
+ * then oldest-first until the folder is under 200 MB (BROSAI_LOG_MAX_MB, 0 = no cap).
+ * The newest `keepNewest` files and `protect` are never deleted. Only *.jsonl files are touched.
+ */
+export function pruneLogs(opts: PruneOptions = {}): PruneResult {
+  const maxAgeDays = opts.maxAgeDays ?? envNum(process.env.BROSAI_LOG_RETENTION_DAYS, 30);
+  const maxTotalMB = opts.maxTotalMB ?? envNum(process.env.BROSAI_LOG_MAX_MB, 200);
+  const keepNewest = opts.keepNewest ?? 20;
+  const now = opts.now ?? Date.now();
+  const dir = logsDir();
+  let files: Array<{ path: string; mtime: number; size: number }> = [];
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".jsonl")) continue;
+      const path = join(dir, name);
+      try { const st = statSync(path); if (st.isFile()) files.push({ path, mtime: st.mtimeMs, size: st.size }); } catch {}
+    }
+  } catch { return { deleted: 0, freedBytes: 0, kept: 0 }; }
+  files.sort((a, b) => b.mtime - a.mtime); // newest first
+  let deleted = 0, freed = 0;
+  const remove = (f: { path: string; size: number }) => { try { unlinkSync(f.path); deleted++; freed += f.size; return true; } catch { return false; } };
+  const candidates = files.slice(keepNewest).filter((f) => f.path !== opts.protect);
+  const gone = new Set<string>();
+  if (maxAgeDays > 0) for (const f of candidates) if (now - f.mtime > maxAgeDays * 86_400_000 && remove(f)) gone.add(f.path);
+  if (maxTotalMB > 0) {
+    let total = files.filter((f) => !gone.has(f.path)).reduce((n, f) => n + f.size, 0);
+    for (const f of [...candidates].reverse()) { // oldest first
+      if (total <= maxTotalMB * 1024 * 1024) break;
+      if (gone.has(f.path)) continue;
+      if (remove(f)) { gone.add(f.path); total -= f.size; }
+    }
+  }
+  return { deleted, freedBytes: freed, kept: files.length - gone.size };
+}
+
+let prunedThisProcess = false;
+const PRUNE_INTERVAL_MS = 6 * 3_600_000;
+
+/** Best-effort housekeeping: at most once per process and once per 6 hours across processes. */
+function pruneLogsOnce(protect: string): void {
+  if (prunedThisProcess) return;
+  prunedThisProcess = true;
+  try {
+    const marker = join(logsDir(), ".last-prune");
+    try { if (Date.now() - statSync(marker).mtimeMs < PRUNE_INTERVAL_MS) return; } catch {}
+    pruneLogs({ protect });
+    writeFileSync(marker, String(Date.now()), { mode: 0o600 });
+  } catch {}
+}
+
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+/** A single session log can grow across many turns: move an oversized one aside so pruning can reclaim it. */
+function rotateIfHuge(file: string): void {
+  try {
+    if (statSync(file).size > MAX_FILE_BYTES) {
+      renameSync(file, file.replace(/\.jsonl$/, "") + "." + new Date().toISOString().replace(/[:.]/g, "-") + ".rotated.jsonl");
+    }
+  } catch {}
+}
+```
+
+In `createRunLogger`:
+
+```ts
+  pruneLogsOnce(file);
+  rotateIfHuge(file);
+
+  const write = (obj: Record<string, unknown>) => {
+    // redact BEFORE serialising so secrets inside nested JSON strings are caught; 0600 on creation
+    try { appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), ...(redactDeep(obj) as object) }) + "\n", { mode: 0o600 }); } catch {}
+```
+
+**Verify:** `tests/cache-logs.test.ts` (10 secret shapes, nested JSON, benign text untouched, mode 0600, rotation, age/size/protect/disable/env policies, only `*.jsonl` touched).

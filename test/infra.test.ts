@@ -96,7 +96,7 @@ const llm = createServer((req, res) => {
   req.on("end", () => {
     const { model } = JSON.parse(body);
     modelsSeen.push(model);
-    if (model === "fast-bad") { res.writeHead(400).end("no"); return; } // non-retryable -> triggers fallback
+    if (model.endsWith("-bad")) { res.writeHead(400).end("no"); return; } // non-retryable -> triggers fallback
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.end(sse([
       JSON.stringify({ choices: [{ delta: { content: "SUMMARY-TEXT" }, finish_reason: "stop" }] }),
@@ -111,18 +111,24 @@ const mkProv = (model: string): any => ({
   def: { id: "custom", name: "mock", api: "openai-compat", apiKeyEnv: [], models: [] },
 });
 
-const { compactHistory } = await import("../src/compact.ts");
+const { compactHistory, estimateTokens } = await import("../src/compact.ts");
 const history = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `msg ${i} `.repeat(20) }));
 
 modelsSeen.length = 0;
 const r1 = await compactHistory(mkProv("fast-ok"), history, 1_000_000, true, mkProv("main-ok"));
 check("fastModel: summary request used fast model", modelsSeen[0] === "fast-ok", modelsSeen.join(","));
-check("fastModel: history compacted", r1.length < history.length && JSON.stringify(r1).includes("SUMMARY-TEXT"));
+check("fastModel: history compacted", r1.action === "summarized" && r1.messages.length < history.length && JSON.stringify(r1.messages).includes("SUMMARY-TEXT"));
 
 modelsSeen.length = 0;
 const r2 = await compactHistory(mkProv("fast-bad"), history, 1_000_000, true, mkProv("main-ok"));
 check("fallback: fast failure retried on main model", modelsSeen.includes("main-ok"), modelsSeen.join(","));
-check("fallback: still compacted", r2.length < history.length);
+check("fallback: still compacted", r2.action === "summarized" && r2.messages.length < history.length);
+
+// Both providers fail -> deterministic truncation fallback, not silent no-op.
+const r3 = await compactHistory(mkProv("fail-a-bad"), history, 500, true, mkProv("fail-b-bad"));
+check("failure: falls back to truncation", r3.action === "truncated", `action=${r3.action}`);
+check("failure: truncated history fits budget", estimateTokens(r3.messages) <= 400, `est=${estimateTokens(r3.messages)}`);
+check("failure: truncation note present", JSON.stringify(r3.messages[0]).includes("truncated"));
 llm.close();
 
 /* ---------------- 9a. web_fetch cache ---------------- */

@@ -137,6 +137,12 @@ export const DASHBOARD_HTML = `<!doctype html>
     .approval-actions button:hover{background:#1d2842;border-color:#42598a}
     .approval-actions .warn{border-color:#d2992288;color:var(--amber);background:#201a0f}
     .approval-actions .danger{border-color:#f8717166;color:#ff9c96;background:#241114}
+    .question-card{border-color:#58a6ff88;background:#0d1526}
+    .question-card .approval-head{color:#79b8ff}
+    .question-text{margin:0 15px 11px;padding:9px 11px;border:1px solid #2c3a56;border-radius:6px;background:#0b0f1b;color:#e7edf9;font-size:13px;white-space:pre-wrap;word-break:break-word}
+    .question-input{display:flex;gap:8px;padding:0 15px 13px}
+    .question-input input{flex:1;height:30px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:#0b0f1b;color:#e7edf9;font-size:12.5px;outline:none}
+    .question-input input:focus{border-color:#58a6ff}
 
     .comp{flex:0 0 auto;padding:8px 24px 14px;display:flex;justify-content:center}
     .composer{width:100%;max-width:840px;background:var(--raised);border:1px solid #344674;border-radius:12px;padding:10px 11px 8px}
@@ -449,7 +455,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   <div class="drawer hidden" id="provDrawer">
     <div class="drawer-head"><strong>Provider settings</strong><button class="icon-btn" id="provClose">Close</button></div>
     <div class="mcp-form" style="grid-template-columns:76px minmax(0,1fr)">
-      <label>Provider</label><select id="pProvider"><option value="custom">custom</option><option value="colibri">colibri</option><option value="vision">vision</option></select>
+      <label>Provider</label><select id="pProvider"></select>
       <label>Name</label><input id="pName" placeholder="Colibri">
       <label>Base URL</label><input id="pUrl" placeholder="http://localhost:8000/v1">
       <label>API key</label><input id="pKey" type="password" placeholder="leave blank to keep">
@@ -478,7 +484,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     const hideEmpty=()=>{const e=$('empty');if(e)e.classList.add('hidden')};
     const showEmpty=()=>{messages.innerHTML='';const em=document.createElement('div');em.className='empty';em.id='empty';em.innerHTML=EMPTY_HTML;messages.appendChild(em)};
     let curAbort=null,activity=[],todos=[],usage={input:0,output:0,cost:0},pendingImages=0,ctx=null,providers=[];
-    let skills=[],currentFile=null,sessions=[];
+    let skills=[],currentFile=null,sessions=[],previewFile=null;
     const baseName=p=>String(p||'').split(/[\\\\/]/).filter(Boolean).pop()||'~';
     const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     function sessionLabel(file){
@@ -507,6 +513,7 @@ export const DASHBOARD_HTML = `<!doctype html>
         const s=await api('/api/state');if(s.error)return;
         $('connection').style.background='var(--accent-hi)';
         providers=s.providers||[];
+        {const sel=$('pProvider'),cur=sel.value;sel.innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}">\${esc(p.name)}</option>\`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;}
         $('provider').innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}" \${p.active?'selected':''}>\${esc(p.name)}\${p.model?' · '+esc(p.model):''}</option>\`).join('');
         const act=providers.find(p=>p.active)||{};
         setText('modelPill',act.model||act.name||'model');
@@ -578,6 +585,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       hideEmpty();const m=document.createElement('div');m.className='message assistant';const c=document.createElement('div');c.className='assistant-content streaming';c.innerHTML='<span class="thinking"><span class="td"></span><span class="td"></span><span class="td"></span></span> Thinking…';m.appendChild(c);messages.appendChild(m);return c
     }
     async function send(){
+      if(previewFile){addError('Read-only preview — open the chat properly to send messages.');return}
       const text=input.value.trim();if(!text||curAbort)return;input.value='';input.style.height='24px';hideEmpty();
       if($('sessionTitle').dataset.fixed!=='1'){const t=$('sessionTitle');t.dataset.fixed='1';setTitle(text.slice(0,64).replace(/\\s+/g,' '))}
       const u=document.createElement('div');u.className='message user';u.innerHTML=\`<div class="bubble">\${esc(text)}</div>\`;messages.appendChild(u);
@@ -593,6 +601,7 @@ export const DASHBOARD_HTML = `<!doctype html>
             if(ev==='text'){reply+=d.delta||'';ai.textContent=reply;scroll()}
             else if(ev==='tool_start'){const card=toolCard(d.name,d.args);ai.parentElement.insertBefore(card,ai);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
             else if(ev==='tool_end'){const cards=[...ai.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
+            else if(ev==='status'){const th=ai.querySelector('.thinking');if(th)th.innerHTML='<span class="td"></span><span class="td"></span><span class="td"></span><span style="margin-left:6px">'+esc(d.text||'')+'</span>'}
             else if(ev==='todos'){todos=(d.todos||[]).map(t=>({text:t.content||t.text,done:t.status==='completed'||t.done,active:t.status==='in_progress'}));renderRail()}
             else if(ev==='usage'){usage.input+=d.input||0;usage.output+=d.output||0;fmtUsage()}
             else if(ev==='error'){ai.classList.remove('streaming');ai.style.color='var(--red)';ai.textContent=\`Error: \${d.error||'unknown error'}\`}
@@ -627,17 +636,31 @@ export const DASHBOARD_HTML = `<!doctype html>
     }
     async function loadSessions(active){try{const r=await api('/api/sessions');sessions=r.sessions||[]}catch{sessions=[]}currentFile=active;renderSessions()}
     async function openSession(file){
-      if(!file||file===currentFile)return;
+      if(!file)return;
+      if(file===currentFile){
+        if(!previewFile)return;
+        previewFile=null;const h=await api('/api/history');renderHistory(h.history||[]);
+        const t=$('sessionTitle');t.dataset.fixed='';setTitle('');getState();return;
+      }
       const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'load',file})});
-      if(r.error){addError(r.error);return}
-      currentFile=file;showEmpty();renderHistory(r.history);
+      if(r.error){
+        // Agent busy — fall back to a read-only preview of that session.
+        const p=await api('/api/session/history?file='+encodeURIComponent(file));
+        if(p.error||!p.history){addError(r.error);return}
+        previewFile=file;showEmpty();renderHistory(p.history);
+        activity=[];todos=[];renderRail();renderSessions();closeSheets();
+        const t=$('sessionTitle');t.dataset.fixed='1';setTitle(sessionLabel(file)+' (preview)');
+        addError('Agent is busy — showing a read-only preview. Open the chat after the turn finishes to continue it.');
+        return;
+      }
+      previewFile=null;currentFile=file;showEmpty();renderHistory(r.history);
       activity=[];todos=[];renderRail();renderSessions();closeSheets();
       const t=$('sessionTitle');t.dataset.fixed='1';setTitle(sessionLabel(file));
       getState();
     }
     async function deleteChat(file){if(!file||!confirm('Delete this session? This cannot be undone.'))return;const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'delete',file})});if(r.error){addError(r.error);return}if(currentFile===file){currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail()}await loadSessions(currentFile);getState()}
     $('sessions').onclick=e=>{const del=e.target.closest('[data-del]');if(del){deleteChat(del.dataset.del);return}const b=e.target.closest('.session');if(b)openSession(b.dataset.file)};
-    $('newChat').onclick=async()=>{await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'new'})});currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail();renderSessions();closeSheets();input.focus()};
+    $('newChat').onclick=async()=>{previewFile=null;await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'new'})});currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail();renderSessions();closeSheets();input.focus()};
     /* sheets */
     const sidePanel=$('sidePanel'),railPanel=$('railPanel'),scrim=$('scrim'),app=$('app');
     const railSheet=()=>matchMedia('(max-width:1199px)').matches;
@@ -663,8 +686,26 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('attach').onclick=()=>$('file').click();
     $('file').onchange=async()=>{const files=[...$('file').files];$('file').value='';for(const f of files){if(f.size>8*1024*1024){addError(f.name+': over 8MB');continue}const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(f)});const r=await api('/api/image',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data,name:f.name})});if(r.error){addError(r.error);continue}pendingImages=r.count;const c=document.createElement('span');c.className='img-chip';c.textContent=f.name+' ('+r.count+')';$('imgChips').appendChild(c)}};
     /* approvals */
-    async function pollApprovals(){try{const a=await api('/api/approvals');$('approvalStack').innerHTML=(a||[]).map(x=>\`<div class="approval" data-id="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4 19.4 7v6c0 4-3.2 6.6-7.4 7.6C7.8 19.6 4.6 17 4.6 13V7Z"></path><path d="M9.2 12.2 11.4 14.4 15 10.6"></path></svg>Approval required<span class="m">\${esc(x.command||x.tool||'shell')}</span></div><pre class="approval-command mono">\${esc(x.cmd)}</pre><div class="approval-actions"><button data-ok="1" data-all="0">Once</button><button class="warn" data-ok="1" data-all="1">All session</button><button class="danger" data-ok="0" data-all="0">Deny</button></div></div>\`).join('')}catch{}}
-    $('approvalStack').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const card=b.closest('.approval');await api('/api/approve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(card.dataset.id),ok:b.dataset.ok==='1',all:b.dataset.all==='1'})});pollApprovals()};
+    async function pollApprovals(){try{
+      const [a,q]=await Promise.all([api('/api/approvals'),api('/api/questions')]);
+      window._qopts=window._qopts||{};
+      const qCards=(q||[]).map(x=>{
+        window._qopts[x.id]=x.options||[];
+        const opts=(x.options||[]).map((o,i)=>\`<button data-qopt="\${i}">\${esc(o)}</button>\`).join('');
+        return \`<div class="approval question-card" data-qid="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.6-3 4"/><circle cx="12" cy="17.6" r=".4" fill="currentColor"/></svg>Agent asks<span class="m">question</span></div><div class="question-text">\${esc(x.question)}</div><div class="approval-actions">\${opts}</div><div class="question-input"><input class="qtext" placeholder="Type your answer…" maxlength="4000"><button data-qsend="1">Send</button><button class="danger" data-qskip="1">Skip</button></div></div>\`;
+      }).join('');
+      const aCards=(a||[]).map(x=>\`<div class="approval" data-id="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4 19.4 7v6c0 4-3.2 6.6-7.4 7.6C7.8 19.6 4.6 17 4.6 13V7Z"></path><path d="M9.2 12.2 11.4 14.4 15 10.6"></path></svg>Approval required<span class="m">\${esc(x.command||x.tool||'shell')}</span></div><pre class="approval-command mono">\${esc(x.cmd)}</pre><div class="approval-actions"><button data-ok="1" data-all="0">Once</button><button class="warn" data-ok="1" data-all="1">All session</button><button class="danger" data-ok="0" data-all="0">Deny</button></div></div>\`).join('');
+      $('approvalStack').innerHTML=qCards+aCards;
+    }catch{}}
+    $('approvalStack').onclick=async e=>{
+      const qb=e.target.closest('[data-qopt],[data-qsend],[data-qskip]');
+      if(qb){const card=qb.closest('.question-card');const id=Number(card.dataset.qid);const opts=window._qopts?.[id]||[];
+        if(qb.hasAttribute('data-qskip')){await api('/api/question',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,skip:true})})}
+        else if(qb.hasAttribute('data-qsend')){const v=card.querySelector('.qtext').value.trim();if(!v)return;await api('/api/question',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,answer:v})})}
+        else if(qb.hasAttribute('data-qopt')){await api('/api/question',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,answer:opts[Number(qb.dataset.qopt)]})})}
+        pollApprovals();return}
+      const b=e.target.closest('button');if(!b)return;const card=b.closest('.approval');if(!card||card.classList.contains('question-card'))return;await api('/api/approve',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(card.dataset.id),ok:b.dataset.ok==='1',all:b.dataset.all==='1'})});pollApprovals()};
+    $('approvalStack').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('qtext')){e.target.closest('.question-card').querySelector('[data-qsend]').click()}});
     setInterval(pollApprovals,1000);
     /* mcp */
     const openMcp=()=>{closeSheets();$('mcpDrawer').classList.remove('hidden')};

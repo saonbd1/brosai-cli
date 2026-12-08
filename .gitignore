@@ -1,4 +1,5 @@
 brosai-linux
 brosai.exe
+dist/
 node_modules/
 *.log

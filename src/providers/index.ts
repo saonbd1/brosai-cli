@@ -12,6 +12,7 @@ export type StreamEvent =
   | { type: "tool_call"; id: string; name: string; arguments: string }
   | { type: "usage"; input: number; output: number; cacheRead?: number; cacheWrite?: number }
   | { type: "done"; finishReason?: string }
+  | { type: "warning"; message: string }
   | { type: "error"; message: string };
 
 export interface ChatMessage {
@@ -181,6 +182,9 @@ async function* openaiCompatStream(provider: ResolvedProvider, params: ChatParam
   const decoder = new TextDecoder();
   let buf = "";
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+  // Set when the provider signals a clean end ([DONE] or finish_reason). If the
+  // socket just closes without either, the reply was truncated mid-flight.
+  let sawEnd = false;
 
   try {
     for (;;) {
@@ -194,6 +198,7 @@ async function* openaiCompatStream(provider: ResolvedProvider, params: ChatParam
         if (!line.startsWith("data:")) continue;
         const data = line.slice(5).trim();
         if (data === "[DONE]") {
+          sawEnd = true;
           for (const [i, tc] of [...toolAcc.entries()].sort((a, b) => a[0] - b[0])) {
             yield { type: "tool_call", id: tc.id || `call_${i}`, name: tc.name, arguments: tc.args };
           }
@@ -216,11 +221,14 @@ async function* openaiCompatStream(provider: ResolvedProvider, params: ChatParam
           }
         }
         if (payload.usage) yield { type: "usage", input: payload.usage.prompt_tokens ?? 0, output: payload.usage.completion_tokens ?? 0 };
-        if (choice?.finish_reason) yield { type: "done", finishReason: choice.finish_reason };
+        if (choice?.finish_reason) { sawEnd = true; yield { type: "done", finishReason: choice.finish_reason }; }
       }
     }
     for (const [i, tc] of [...toolAcc.entries()].sort((a, b) => a[0] - b[0])) {
       yield { type: "tool_call", id: tc.id || `call_${i}`, name: tc.name, arguments: tc.args };
+    }
+    if (!sawEnd && !params.signal?.aborted) {
+      yield { type: "warning", message: "provider closed the stream before finishing — the reply or tool call may be truncated" };
     }
   } finally {
     reader.releaseLock();

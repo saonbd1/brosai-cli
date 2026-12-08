@@ -11,6 +11,10 @@ export interface McpServerConfig {
   /** Streamable HTTP transport */
   url?: string;
   headers?: Record<string, string>;
+  /** Optional allowlist of MCP tool names (unprefixed, e.g. "start_integration").
+   *  Servers with hundreds of tools can cost ~90K tokens of schemas per request —
+   *  list only the ones you need. Empty/absent = all tools. */
+  tools?: string[];
 }
 
 interface JsonRpcRequest {
@@ -311,7 +315,11 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
     const c = makeClient(name, cfg);
     try {
       await c.start();
-      const tools = await c.listTools();
+      let tools = await c.listTools();
+      if (cfg.tools?.length) {
+        const allow = new Set(cfg.tools);
+        tools = tools.filter((t) => allow.has(t.name));
+      }
       return { client: c, defs: buildDefs(name, c, tools) };
     } catch (e) {
       c.close();

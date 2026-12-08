@@ -3,6 +3,22 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.28] — 2026-12-08
+
+### Added
+- `ask_question` tool: the agent can ask the user a blocking question mid-turn — rendered as a card with option buttons in the web dashboard, a numbered prompt in interactive CLI, and an instant "proceed with best judgment" fallback when no user is available (headless, sub-agents). Questions and answers are recorded in run logs; stream abort resolves pending questions as skipped.
+- Per-step performance stats: each model call is timed and rolling per-provider stats (avg step time, last step time, tokens/sec) are shown in the status line — e.g. `· step 12 · ~85s/step · last 92s/4.2t/s ·` — and status events now render live in the web dashboard's thinking indicator, so slow-but-working is distinguishable from stuck.
+- Run-log retention: logs older than 30 days (`BROSAI_LOG_RETENTION_DAYS`) are pruned, then oldest-first until `~/.brosai/logs` is under 200 MB (`BROSAI_LOG_MAX_MB`); `0` disables either policy. The 20 newest logs and the current one are always kept, a session log above 25 MB is rotated aside, and housekeeping runs at most once per process and once per 6 hours.
+- `skills/brosai-fix-playbook`: `check.sh` verifies every fix is present, `run-tests.sh` runs all suites, `reference.md` documents each problem with before/after code.
+
+### Security
+- `web_fetch` no longer forwards private or credential-bearing URLs to the third-party reader proxy (`r.jina.ai`): localhost/private/link-local addresses, single-label and `.local`/`.internal`/`.lan`-style hosts, URLs with embedded credentials, and URLs with token-like query or fragment parameters (`token`, `api_key`, `code`, `X-Amz-*`, ...) are fetched directly or not at all. The fragment is stripped before anything is sent. The "thin content" retry now applies to HTML pages only, so short JSON/text replies no longer trigger a second, third-party request. Set `BROSAI_NO_READER_PROXY=1` to disable the proxy entirely.
+- Run logs redact credentials before they are written (API keys, GitHub/Slack/Telegram/AWS/Google tokens, JWTs, Bearer/Basic headers, URL credentials, private keys, `password=`/`secret=`/`token=` style assignments) and are created with mode `0600`.
+
+### Fixed
+- The workspace file list is dropped at the start of every turn (and its safety-net TTL is 15 s, down from 60 s), so files created outside the agent — in an editor, by git, by another process — are visible to `glob`/`grep` on the next turn instead of up to a minute later.
+- OpenAI-compatible streams that close without a proper end signal (`[DONE]`/`finish_reason`) now surface a `⚠ provider closed the stream before finishing` warning instead of silently truncating the reply — previously common with flaky free-tier providers like OpenRouter `:free` models.
+
 ## [v0.6.27] — 2026-12-06
 
 ### Added

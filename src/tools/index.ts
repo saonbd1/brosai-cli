@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { BinaryFileError, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
+import { canUseReaderProxy } from "./netguard.ts";
 import { globalSkillsDir, listSkills, projectSkillsDir } from "../skills.ts";
 
 export interface TodoItem {
@@ -20,6 +21,8 @@ export interface ToolDef {
 export interface ToolContext {
   cwd: string;
   approve?: (cmd: string) => Promise<boolean> | boolean;
+  /** Ask the user a question mid-turn; resolves to their answer, or null when nobody can answer (headless, declined, cancelled). */
+  ask?: (q: { question: string; options?: string[] }) => Promise<string | null>;
   todos?: TodoItem[];
   /** When set, only these tool defs may execute (plan mode, MCP bridge). */
   toolDefs?: ToolDef[];
@@ -72,8 +75,12 @@ function looksLikeChallenge(s: string): boolean {
 
 /** Fallback reader proxy for sites that block direct fetching. */
 async function fetchViaJina(u: URL): Promise<{ text: string; truncated: boolean } | null> {
+  // Privacy gate: private hosts, credentials in the URL, or token-like parameters never go to a third party.
+  if (!canUseReaderProxy(u)) return null;
   try {
-    const res = await fetch(`https://r.jina.ai/${u.toString()}`, {
+    const target = new URL(u.toString());
+    target.hash = ""; // fragments can carry tokens and are never needed server-side
+    const res = await fetch(`https://r.jina.ai/${target.toString()}`, {
       signal: AbortSignal.timeout(30_000),
       headers: { "user-agent": SEARCH_UA, accept: "text/plain, text/markdown" },
     });
@@ -528,6 +535,7 @@ export const TOOLS: ToolDef[] = [
         let text = "";
         let truncated = false;
         let usedJina = false;
+        let wasHtml = false; // only HTML pages are worth a reader-proxy retry; short JSON/text replies are simply short
         const res = await fetch(u, {
           signal: AbortSignal.timeout(20_000),
           redirect: "follow",
@@ -550,7 +558,8 @@ export const TOOLS: ToolDef[] = [
               truncated = body.truncated;
             }
           } else {
-            text = ct.includes("html") || looksLikeHtml(body.text) ? htmlToText(body.text) : body.text;
+            wasHtml = ct.includes("html") || looksLikeHtml(body.text);
+            text = wasHtml ? htmlToText(body.text) : body.text;
             truncated = body.truncated;
           }
         } else {
@@ -565,7 +574,7 @@ export const TOOLS: ToolDef[] = [
         }
         if (looksLikeHtml(text)) text = htmlToText(text);
         // JS-only pages often strip down to almost nothing — try the reader proxy once.
-        if (!usedJina && text.trim().length < 80) {
+        if (!usedJina && wasHtml && text.trim().length < 80) {
           const j = await fetchViaJina(u);
           if (j && j.text.trim().length > text.trim().length) {
             text = j.text;
@@ -724,6 +733,32 @@ export const TOOLS: ToolDef[] = [
       const done = todos.filter((t) => t.status === "completed").length;
       const active = todos.find((t) => t.status === "in_progress");
       return { ok: true, output: `Todos updated: ${done}/${todos.length} completed${active ? `, active: ${active.content}` : ""}` };
+    },
+  },
+  {
+    name: "ask_question",
+    description: "Ask the user a question and wait for their answer. Use ONLY when you are blocked on a decision, missing information, or approval that only the user can provide — do not ask about things you can figure out yourself. When no user can answer (headless runs, declined), proceed with your best judgment.",
+    parameters: {
+      type: "object",
+      properties: {
+        question: { type: "string", description: "The question to ask the user" },
+        options: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional suggested answers (max 8). The user may still type a custom answer.",
+        },
+      },
+      required: ["question"],
+      additionalProperties: false,
+    },
+    async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      const question = String(args.question ?? "").slice(0, 1000);
+      if (!question) return { ok: false, output: "question is required" };
+      const options = (Array.isArray(args.options) ? args.options : []).slice(0, 8).map((o: any) => String(o).slice(0, 200)).filter(Boolean);
+      if (!ctx.ask) return { ok: true, output: "No interactive user available — proceed with your best judgment." };
+      const answer = await ctx.ask({ question, options: options.length ? options : undefined });
+      if (answer == null) return { ok: true, output: "The user did not answer (unavailable or skipped). Proceed with your best judgment." };
+      return { ok: true, output: `User answered: ${answer}` };
     },
   },
   {

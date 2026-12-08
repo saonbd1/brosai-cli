@@ -81,6 +81,8 @@ bridge.close();
 const cliSrc = readFileSync(`${SRC}/cli.ts`, "utf8");
 const fnSrc = /function guessContextWindow[\s\S]*?\n}\n/.exec(cliSrc)![0];
 const guess = new Function(stripTypeScriptTypes(fnSrc) + "; return guessContextWindow;")();
-ok("context window: claude 200k, gpt-5 128k, deepseek 64k, local 32k",
-  guess("anthropic", "claude-sonnet-4-5") === 200000 && guess("openrouter", "anthropic/claude-3.5") === 200000 && guess("openai", "gpt-5") === 128000 && guess("x", "deepseek-v3") === 64000 && guess("ollama", "qwen3:8b") === 32768);
+ok("context window: claude 200k, gpt-oss 131072, gpt-5 128k, qwen 65536, deepseek 64k, gemma 262144, unknown 32768",
+  guess("anthropic", "claude-sonnet-4-5") === 200000 && guess("openrouter", "anthropic/claude-3.5") === 200000 && guess("openai", "gpt-5") === 128000 &&
+  guess("ollama", "gpt-oss:20b") === 131072 && guess("ollama", "qwen3:8b") === 65536 && guess("x", "deepseek-v3") === 64000 &&
+  guess("ollama", "gemma3:12b") === 262144 && guess("ollama", "llama3:8b") === 32768);
 console.log(fail ? `\n${fail} FAILED` : "\nall passed"); process.exit(fail ? 1 : 0);
