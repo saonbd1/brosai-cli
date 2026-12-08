@@ -114,14 +114,16 @@ export function handleGoogleStart(req: IncomingMessage, res: ServerResponse): vo
 }
 
 export async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  const fail = (msg: string) => redirect(res, `/login?error=${encodeURIComponent(msg)}`);
+  const log = (...a: unknown[]) => console.error("[adminauth]", ...a);
+  const fail = (msg: string) => { log("FAIL:", msg); return redirect(res, `/login?error=${encodeURIComponent(msg)}`); };
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const expectedState = (() => {
     const c = (req.headers.cookie ?? "").split(";").map((x) => x.trim()).find((x) => x.startsWith(STATE_COOKIE + "="));
     return c ? decodeURIComponent(c.slice(STATE_COOKIE.length + 1)) : undefined;
   })();
-  if (!code || !state || !expectedState || state !== expectedState) return fail("sign-in failed — try again");
+  if (!code || !state || !expectedState || state !== expectedState) return fail(`sign-in failed — try again (code=${!!code} state=${!!state} expected=${!!expectedState} match=${state === expectedState})`);
+  log("callback ok, exchanging code");
 
   try {
     const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
@@ -135,18 +137,21 @@ export async function handleGoogleCallback(req: IncomingMessage, res: ServerResp
         grant_type: "authorization_code",
       }),
     });
-    if (!tokenRes.ok) return fail("google sign-in failed");
+    if (!tokenRes.ok) { log("token exchange HTTP", tokenRes.status); return fail("google sign-in failed"); }
     const tokenJson = (await tokenRes.json()) as { id_token?: string };
     if (!tokenJson.id_token) return fail("google sign-in failed");
+    log("token exchange ok");
 
     const infoRes = await fetch(`${GOOGLE_TOKENINFO_URL}?id_token=${encodeURIComponent(tokenJson.id_token)}`);
-    if (!infoRes.ok) return fail("could not verify identity");
+    if (!infoRes.ok) { log("tokeninfo HTTP", infoRes.status); return fail("could not verify identity"); }
     const info = (await infoRes.json()) as { aud?: string; email?: string; email_verified?: string };
+    log("identity:", info.email, "aud-match:", info.aud === GOOGLE_CLIENT_ID, "verified:", info.email_verified);
     if (info.aud !== GOOGLE_CLIENT_ID) return fail("identity mismatch");
     if (info.email_verified !== "true" && info.email_verified !== "1") return fail("email not verified");
 
     const email = (info.email ?? "").toLowerCase();
-    if (!whitelist().has(email)) return fail("this account is not authorized");
+    if (!whitelist().has(email)) { log("not whitelisted:", email, "list:", [...whitelist()].join(",")); return fail("this account is not authorized"); }
+    log("whitelisted, issuing session for", email);
 
     redirect(res, "/", [
       sessionCookie(makeAdminToken()),
