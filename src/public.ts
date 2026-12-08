@@ -57,6 +57,14 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
   .card .err{color:var(--red);font-size:12.5px;margin-top:10px;min-height:16px}
   .card .switch{margin-top:14px;text-align:center;font-size:12.5px;color:var(--muted)}
   .card .switch a{color:var(--accent-hi);cursor:pointer;text-decoration:none}
+  .card select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:10px 12px;font-size:14px;outline:none;font-family:var(--ui)}
+  .card select:focus{border-color:var(--accent)}
+  .card .note{font-size:11.5px;color:var(--dim);margin-top:8px;line-height:1.5}
+  .card .okmsg{color:var(--green);font-size:12.5px;margin-top:10px;min-height:16px}
+  .rowbtns{display:flex;gap:10px}
+  .rowbtns button{flex:1}
+  .rowbtns .danger{background:none;border:1px solid var(--line);color:var(--red)}
+  .rowbtns .danger:hover{border-color:var(--red)}
   .hidden{display:none!important}
   .del{margin-top:16px;text-align:center}
 </style>
@@ -67,6 +75,7 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
   <span class="badge">public demo · chat-only</span>
   <span class="spacer"></span>
   <span class="who" id="who"></span>
+  <button class="ghost hidden" id="setBtn" title="Settings">⚙</button>
   <button class="ghost" id="loginBtn">Sign in</button>
   <button class="ghost hidden" id="logoutBtn">Log out</button>
 </header>
@@ -89,6 +98,30 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
     <button id="authBtn">Sign in</button>
     <div class="err" id="authErr"></div>
     <div class="switch" id="authSwitch">No account? <a id="authToggle">Register</a></div>
+  </div>
+</div>
+
+<div class="center hidden" id="setView">
+  <div class="card">
+    <h1>Settings</h1>
+    <p>Bring your own API key to chat with a stronger model on your own provider. Chat stays tool-free either way — your key and prompts go straight to your provider, we never see them.</p>
+    <label for="byokProvider">Provider</label>
+    <select id="byokProvider"></select>
+    <label for="byokKey">API key</label>
+    <input id="byokKey" type="password" autocomplete="off" placeholder="sk-…">
+    <label for="byokModel">Model <span style="color:var(--dim)">(optional — provider default)</span></label>
+    <input id="byokModel" placeholder="e.g. gpt-5-mini, claude-sonnet-4-5">
+    <div id="byokBaseWrap" class="hidden">
+      <label for="byokBase">Base URL</label>
+      <input id="byokBase" placeholder="https://your-endpoint/v1">
+    </div>
+    <div class="rowbtns">
+      <button id="byokSave">Save key</button>
+      <button class="danger hidden" id="byokRemove">Remove</button>
+    </div>
+    <div class="okmsg" id="byokMsg"></div>
+    <div class="note">Keys are encrypted at rest and only decrypted in memory when sending your message. Remove anytime — free tier resumes automatically.</div>
+    <div class="switch"><a id="setClose">Close</a></div>
   </div>
 </div>
 
@@ -117,7 +150,7 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
 
 <script>
 const $ = id => document.getElementById(id);
-let mode = 'login', busy = false, remaining = null, userAuth = 'password', loggedIn = false, pendingText = null;
+let mode = 'login', busy = false, remaining = null, userAuth = 'password', loggedIn = false, pendingText = null, meData = null;
 
 async function api(path, opts) {
   const r = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
@@ -142,10 +175,13 @@ async function me() {
   const { status, data } = await api('/api/me');
   if (status !== 200 || !data.user) { applyAuthUI(data); loggedIn = false; return false; }
   loggedIn = true;
+  meData = data;
   $('who').textContent = data.user.username;
   userAuth = data.user.auth || 'password';
   remaining = { today: data.remainingToday, hour: data.remainingHour };
   updateQuota();
+  $('setBtn').classList.remove('hidden');
+  initByokForm();
   $('authView').classList.add('hidden');
   $('logoutBtn').classList.remove('hidden');
   $('loginBtn').classList.add('hidden');
@@ -159,8 +195,67 @@ function applyAuthUI(data) {
 }
 
 function updateQuota() {
-  if (remaining) $('quota').textContent = \`\${remaining.today} messages left today · \${remaining.hour} this hour\`;
+  const byokTag = meData && meData.byok ? \` · 🔑 \${meData.byok.provider}\${meData.byok.model ? '/' + meData.byok.model : ''}\` : '';
+  if (remaining) $('quota').textContent = \`\${remaining.today} messages left today · \${remaining.hour} this hour\${byokTag}\`;
 }
+
+/* ---------- BYOK settings ---------- */
+function initByokForm() {
+  const sel = $('byokProvider');
+  sel.innerHTML = '';
+  for (const p of (meData?.byokProviders || [])) {
+    const o = document.createElement('option');
+    o.value = p.id; o.textContent = p.name;
+    sel.appendChild(o);
+  }
+  if (meData?.byok) {
+    sel.value = meData.byok.provider;
+    $('byokModel').value = meData.byok.model || '';
+    $('byokRemove').classList.remove('hidden');
+  } else {
+    $('byokKey').value = '';
+    $('byokModel').value = '';
+    $('byokBase').value = '';
+    $('byokRemove').classList.add('hidden');
+  }
+  $('byokMsg').textContent = '';
+  toggleBaseField();
+}
+
+function toggleBaseField() {
+  $('byokBaseWrap').classList.toggle('hidden', $('byokProvider').value !== 'custom');
+}
+$('byokProvider').onchange = toggleBaseField;
+
+$('setBtn').onclick = () => { initByokForm(); $('setView').classList.remove('hidden'); };
+$('setClose').onclick = () => $('setView').classList.add('hidden');
+$('setView').addEventListener('click', e => { if (e.target === $('setView')) $('setView').classList.add('hidden'); });
+
+$('byokSave').onclick = async () => {
+  $('byokMsg').textContent = '';
+  const provider = $('byokProvider').value;
+  const apiKey = $('byokKey').value.trim();
+  const model = $('byokModel').value.trim();
+  const baseUrl = $('byokBase').value.trim();
+  if (!apiKey) { $('byokMsg').style.color = 'var(--red)'; $('byokMsg').textContent = 'API key required'; return; }
+  $('byokSave').disabled = true;
+  const { status, data } = await api('/api/byok', { method: 'PUT', body: JSON.stringify({ provider, apiKey, model, baseUrl }) });
+  $('byokSave').disabled = false;
+  if (status !== 200) { $('byokMsg').style.color = 'var(--red)'; $('byokMsg').textContent = data.error || 'failed'; return; }
+  $('byokMsg').style.color = 'var(--green)';
+  $('byokMsg').textContent = data.warning ? 'Saved — ' + data.warning : 'Saved — your key is active';
+  $('byokKey').value = '';
+  await me();
+  initByokForm();
+};
+
+$('byokRemove').onclick = async () => {
+  if (!confirm('Remove your API key and return to the free model?')) return;
+  await api('/api/byok', { method: 'DELETE' });
+  await me();
+  initByokForm();
+  $('setView').classList.add('hidden');
+};
 
 function addMsg(cls, text, isMd) {
   const d = document.createElement('div');
@@ -217,7 +312,9 @@ $('authBtn').onclick = async () => {
 $('logoutBtn').onclick = async () => {
   await api('/api/logout', { method: 'POST', body: '{}' });
   loggedIn = false;
+  meData = null;
   $('who').textContent = '';
+  $('setBtn').classList.add('hidden');
   $('logoutBtn').classList.add('hidden');
   $('loginBtn').classList.remove('hidden');
 };

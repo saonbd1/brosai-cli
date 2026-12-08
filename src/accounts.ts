@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import { randomBytes, scryptSync, timingSafeEqual, createHmac, randomUUID } from "node:crypto";
+import { randomBytes, scryptSync, timingSafeEqual, createHmac, randomUUID, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { brosDir } from "./config.ts";
 
 export interface UserAccount {
@@ -22,6 +22,8 @@ export interface UserAccount {
   msgsToday: number;
   hourStart: number;  // epoch ms of current hour bucket
   msgsHour: number;
+  /** BYOK: user's own provider credentials, AES-256-GCM encrypted at rest. */
+  byok?: { provider: string; apiKeyEnc: string; model?: string; baseUrl?: string };
 }
 
 interface Store {
@@ -234,6 +236,56 @@ export function makeSessionToken(user: UserAccount): string {
   const exp = Date.now() + SESSION_TTL_MS;
   const sig = createHmac("sha256", sessionSecret()).update(`${user.id}.${exp}`).digest("hex");
   return `${user.id}.${exp}.${sig}`;
+}
+
+/* ---------------- BYOK (encrypted at rest) ---------------- */
+
+function byokKey(): Buffer {
+  return createHash("sha256").update("brosai-byok:" + sessionSecret()).digest();
+}
+
+export function encryptSecret(plain: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", byokKey(), iv);
+  const ct = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+  return `v1.${iv.toString("base64")}.${cipher.getAuthTag().toString("base64")}.${ct.toString("base64")}`;
+}
+
+export function decryptSecret(enc: string): string | null {
+  const m = /^v1\.([A-Za-z0-9+/=]+)\.([A-Za-z0-9+/=]+)\.([A-Za-z0-9+/=]+)$/.exec(enc);
+  if (!m) return null;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", byokKey(), Buffer.from(m[1], "base64"));
+    decipher.setAuthTag(Buffer.from(m[2], "base64"));
+    return Buffer.concat([decipher.update(Buffer.from(m[3], "base64")), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+function findStoreKey(s: Store, user: UserAccount): string | null {
+  for (const [k, u] of Object.entries(s.users)) if (u.id === user.id) return k;
+  return null;
+}
+
+export function setByok(user: UserAccount, byok: NonNullable<UserAccount["byok"]>): boolean {
+  const s = load();
+  const key = findStoreKey(s, user);
+  const u = key ? s.users[key] : undefined;
+  if (!u) return false;
+  u.byok = byok;
+  save(s);
+  return true;
+}
+
+export function clearByok(user: UserAccount): boolean {
+  const s = load();
+  const key = findStoreKey(s, user);
+  const u = key ? s.users[key] : undefined;
+  if (!u) return false;
+  delete u.byok;
+  save(s);
+  return true;
 }
 
 export function userFromSessionToken(token: string | undefined): UserAccount | null {

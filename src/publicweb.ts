@@ -14,10 +14,10 @@ import { PRIVACY_HTML, TERMS_HTML } from "./legal.ts";
 import {
   createUser, verifyUser, deleteUser, deleteUserById, getUserById, checkQuota, recordMessage,
   makeSessionToken, userFromSessionToken, validateUsername, validatePassword,
-  getOrCreateGoogleUser,
+  getOrCreateGoogleUser, setByok, clearByok, encryptSecret, decryptSecret,
   type UserAccount,
 } from "./accounts.ts";
-import { resolveProvider } from "./secrets.ts";
+import { resolveProvider, PROVIDERS } from "./secrets.ts";
 import { chatOnce } from "./providers/index.ts";
 import type { ChatMessage } from "./providers/index.ts";
 
@@ -174,8 +174,26 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
   oauthRedirect(res, "/", `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}`);
 }
 
+/** Providers a BYOK user may point at — hosted APIs only, no local/noKey defs. */
+const BYOK_PROVIDERS = PROVIDERS.filter((p) => !p.noKey).map((p) => p.id);
+
 export function startPublicServer(port: number): ReturnType<typeof createServer> {
-  const provider = resolveProvider({}); // public instance's own config/env
+  const defaultProvider = resolveProvider({}); // public instance's own config/env
+
+  /** Resolve the provider for a chat request: user's BYOK if set, else instance default. */
+  function providerFor(user: UserAccount | null) {
+    if (user?.byok) {
+      const key = decryptSecret(user.byok.apiKeyEnc);
+      const def = PROVIDERS.find((p) => p.id === user.byok!.provider);
+      const baseUrl = user.byok.baseUrl || def?.baseUrl;
+      const model = user.byok.model || def?.models[0];
+      if (key && def && baseUrl && model) {
+        // Build directly — never fall back to instance config/env for BYOK users
+        return { def, apiKey: key, model, baseUrl, fastModel: undefined, contextWindow: undefined };
+      }
+    }
+    return defaultProvider;
+  }
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
@@ -233,7 +251,13 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
       if (req.method === "GET" && path === "/api/me") {
         if (!user) return json(res, 200, { user: null, googleEnabled: googleEnabled() });
         const q = checkQuota(user);
-        return json(res, 200, { user: { username: user.username, auth: user.auth }, remainingToday: q.remainingToday, remainingHour: q.remainingHour, tier: "free-chat", googleEnabled: googleEnabled() });
+        return json(res, 200, {
+          user: { username: user.username, auth: user.auth },
+          remainingToday: q.remainingToday, remainingHour: q.remainingHour, tier: "free-chat",
+          googleEnabled: googleEnabled(),
+          byok: user.byok ? { provider: user.byok.provider, model: user.byok.model ?? null, hasKey: true } : null,
+          byokProviders: BYOK_PROVIDERS.map((id) => ({ id, name: PROVIDERS.find((p) => p.id === id)?.name ?? id })),
+        });
       }
 
       if (req.method === "DELETE" && path === "/api/account") {
@@ -249,6 +273,48 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
         histories.delete(user.id);
         res.writeHead(200, { "content-type": "application/json", "set-cookie": clearCookie() });
         return res.end(JSON.stringify({ ok: true }));
+      }
+
+      if (req.method === "PUT" && path === "/api/byok") {
+        if (!user) return json(res, 401, { error: "login required" });
+        const body = await readJson(req);
+        const providerId = typeof body.provider === "string" ? body.provider.trim() : "";
+        const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        const model = typeof body.model === "string" ? body.model.trim() : "";
+        const baseUrl = typeof body.baseUrl === "string" ? body.baseUrl.trim() : "";
+
+        if (!BYOK_PROVIDERS.includes(providerId)) return json(res, 400, { error: "unknown provider" });
+        if (!apiKey) return json(res, 400, { error: "api key required" });
+        if (apiKey.length > 500) return json(res, 400, { error: "api key too long" });
+        const def = PROVIDERS.find((p) => p.id === providerId)!;
+        if (providerId === "custom" && !baseUrl) return json(res, 400, { error: "base URL required for custom endpoints" });
+        if (!model && def.models.length === 0) return json(res, 400, { error: "model required for this provider" });
+        if (baseUrl && !/^https?:\/\//.test(baseUrl)) return json(res, 400, { error: "base URL must start with http:// or https://" });
+
+        // Smoke-test the key against the provider's /models endpoint (best-effort)
+        const testBase = baseUrl || def.baseUrl || "";
+        let warning: string | undefined;
+        if (testBase) {
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 8000);
+            const headers: Record<string, string> = { authorization: `Bearer ${apiKey}` };
+            if (providerId === "anthropic") { headers["x-api-key"] = apiKey; headers["anthropic-version"] = "2023-06-01"; delete headers.authorization; }
+            const r = await fetch(`${testBase.replace(/\/$/, "")}/models`, { headers, signal: ctrl.signal });
+            clearTimeout(timer);
+            if (!r.ok) warning = `key check returned HTTP ${r.status} — saved anyway, verify it works`;
+          } catch { warning = "could not reach provider to verify key — saved anyway"; }
+        }
+
+        const ok = setByok(user, { provider: providerId, apiKeyEnc: encryptSecret(apiKey), model: model || undefined, baseUrl: baseUrl || undefined });
+        if (!ok) return json(res, 500, { error: "failed to save key" });
+        return json(res, 200, { ok: true, warning, byok: { provider: providerId, model: model || null } });
+      }
+
+      if (req.method === "DELETE" && path === "/api/byok") {
+        if (!user) return json(res, 401, { error: "login required" });
+        clearByok(user);
+        return json(res, 200, { ok: true });
       }
 
       if (req.method === "POST" && path === "/api/chat") {
@@ -272,7 +338,8 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
 
         let reply: string;
         try {
-          const turn = await chatOnce(provider, { messages, tools: [], maxTokens: 2048 });
+          const prov = providerFor(user);
+          const turn = await chatOnce(prov, { messages, tools: [], maxTokens: 2048 });
           reply = turn.content || "(no response)";
         } catch (e) {
           history.pop(); // don't keep the failed user message
@@ -292,7 +359,7 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
   });
 
   server.listen(port, "127.0.0.1", () => {
-    console.log(`brosai public chat on http://127.0.0.1:${port} (provider ${provider.def.id}/${provider.model})`);
+    console.log(`brosai public chat on http://127.0.0.1:${port} (provider ${defaultProvider.def.id}/${defaultProvider.model})`);
   });
   return server;
 }
