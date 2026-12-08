@@ -60,6 +60,7 @@ export interface McpAddInput {
 export interface WebControl {
   getState(): WebState;
   setMode(mode: "act" | "plan"): void;
+  setCwd?(path: string): Promise<{ ok: boolean; error?: string }>;
   setProvider(id: string): Promise<{ ok: boolean; error?: string }>;
   configureProvider?(input: { id?: string; name?: string; baseUrl?: string; apiKey?: string; model?: string; contextWindow?: number }): Promise<{ ok: boolean; error?: string }>;
   listProviderModels?(baseUrl: string, apiKey?: string): Promise<{ models: string[]; error?: string }>;
@@ -306,6 +307,11 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const { data, name } = await readBody();
         if (!data) return json(400, { error: "data required" });
         return json(200, await ctl.addImage(String(data), String(name ?? "image")));
+      }
+      if (req.method === "POST" && url.pathname === "/api/cwd" && ctl?.setCwd) {
+        const { path } = await readBody();
+        if (!path || typeof path !== "string") return json(400, { error: "path required" });
+        return json(200, await ctl.setCwd(path.slice(0, 1000)));
       }
       if (req.method === "POST" && url.pathname === "/api/mode" && ctl) {
         const { mode } = await readBody();

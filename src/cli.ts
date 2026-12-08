@@ -1191,6 +1191,17 @@ async function main(): Promise<void> {
     opts.approveFn = makeWebApprover(approvals, webApproveState, (cmd) => opts.yes || securityMode() === "trusted" || isReadOnlyCommand(cmd) || isAllowlisted(cmd), () => approvalNotify?.());
     opts.askFn = makeWebAsker(questions);
     const control = {
+      setCwd: async (path: string) => {
+        const abs = resolve(opts.cwd, path);
+        try {
+          if (!statSync(abs).isDirectory()) return { ok: false, error: "not a directory" };
+        } catch {
+          return { ok: false, error: `directory not found: ${path}` };
+        }
+        opts.cwd = abs;
+        session.cwd = abs;
+        return { ok: true };
+      },
       getState: () => ({
         mode: opts.mode,
         cwd: opts.cwd,
