@@ -44,6 +44,10 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
   .card input:focus{border-color:var(--accent)}
   .card button{width:100%;margin-top:18px;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:11px;font-size:14.5px;font-weight:600}
   .card button:hover{background:#4f46e5}
+  .gbtn{width:100%;margin-top:4px;display:flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1f1f1f;border:none;border-radius:10px;padding:11px;font-size:14.5px;font-weight:600}
+  .gbtn:hover{background:#f0f0f0}
+  .or{display:flex;align-items:center;gap:12px;margin:16px 0 4px;color:var(--dim);font-size:11.5px}
+  .or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
   .card .err{color:var(--red);font-size:12.5px;margin-top:10px;min-height:16px}
   .card .switch{margin-top:14px;text-align:center;font-size:12.5px;color:var(--muted)}
   .card .switch a{color:var(--accent-hi);cursor:pointer;text-decoration:none}
@@ -63,7 +67,12 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
 <div class="center" id="authView">
   <div class="card">
     <h1 id="authTitle">Sign in</h1>
-    <p id="authSub">Chat with BrosAI — free, no API key needed. Register to start.</p>
+    <p id="authSub">Chat with BrosAI — free, no API key needed.</p>
+    <button id="googleBtn" class="gbtn hidden">
+      <svg width="17" height="17" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 3.18-2.26 5.88-4.78 7.68l7.73 6c4.51-4.18 7.09-10.36 7.09-17.15z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+      Continue with Google
+    </button>
+    <div class="or hidden" id="orDiv"><span>or use password</span></div>
     <div id="userField">
       <label for="username">Username</label>
       <input id="username" autocomplete="username" placeholder="3-20 chars, letters/digits/_">
@@ -91,7 +100,7 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
 
 <script>
 const $ = id => document.getElementById(id);
-let mode = 'login', busy = false, remaining = null;
+let mode = 'login', busy = false, remaining = null, userAuth = 'password';
 
 async function api(path, opts) {
   const r = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
@@ -109,11 +118,18 @@ function showChat() {
 
 async function me() {
   const { status, data } = await api('/api/me');
-  if (status !== 200) return false;
-  $('who').textContent = data.username;
+  if (status !== 200 || !data.user) { applyAuthUI(data); return false; }
+  $('who').textContent = data.user.username;
+  userAuth = data.user.auth || 'password';
   remaining = { today: data.remainingToday, hour: data.remainingHour };
   updateQuota();
   return true;
+}
+
+function applyAuthUI(data) {
+  const g = !!(data && data.googleEnabled);
+  $('googleBtn').classList.toggle('hidden', !g);
+  $('orDiv').classList.toggle('hidden', !g);
 }
 
 function updateQuota() {
@@ -156,6 +172,8 @@ function bindToggle() {
   };
 }
 bindToggle();
+
+$('googleBtn').onclick = () => { location.href = '/auth/google'; };
 
 $('authBtn').onclick = async () => {
   $('authErr').textContent = '';
@@ -202,12 +220,19 @@ async function send() {
 
 $('delAccount').onclick = async e => {
   e.preventDefault();
-  const password = prompt('Delete your account and all data? Enter your password to confirm:');
-  if (!password) return;
-  const { status, data } = await api('/api/account', { method: 'DELETE', body: JSON.stringify({ password }) });
+  let body = '{}';
+  if (userAuth !== 'google') {
+    const password = prompt('Delete your account and all data? Enter your password to confirm:');
+    if (!password) return;
+    body = JSON.stringify({ password });
+  } else if (!confirm('Delete your account and all data? This cannot be undone.')) return;
+  const { status, data } = await api('/api/account', { method: 'DELETE', body });
   if (status === 200) location.reload();
   else alert(data.error || 'could not delete');
 };
+
+const authErrParam = new URLSearchParams(location.search).get('auth_error');
+if (authErrParam) $('authErr').textContent = authErrParam;
 
 (async () => { if (await me()) { showChat(); $('chatView').scrollTop = $('chatView').scrollHeight; } })();
 </script>

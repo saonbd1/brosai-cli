@@ -11,8 +11,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { PUBLIC_HTML } from "./public.ts";
 import {
-  createUser, verifyUser, deleteUser, getUser, checkQuota, recordMessage,
+  createUser, verifyUser, deleteUser, deleteUserById, getUserById, checkQuota, recordMessage,
   makeSessionToken, userFromSessionToken, validateUsername, validatePassword,
+  getOrCreateGoogleUser,
   type UserAccount,
 } from "./accounts.ts";
 import { resolveProvider } from "./secrets.ts";
@@ -92,6 +93,86 @@ function historyFor(user: UserAccount): ChatMessage[] {
   return h;
 }
 
+/* ---------------- Google OAuth ---------------- */
+
+const GOOGLE_CLIENT_ID = process.env.BROS_GOOGLE_CLIENT_ID?.trim() ?? "";
+const GOOGLE_CLIENT_SECRET = process.env.BROS_GOOGLE_CLIENT_SECRET?.trim() ?? "";
+const PUBLIC_URL = (process.env.BROS_PUBLIC_URL?.trim() || "http://localhost:8421").replace(/\/$/, "");
+const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
+const OAUTH_STATE_COOKIE = "pb_oauth_state";
+
+function googleEnabled(): boolean {
+  return Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);
+}
+
+function oauthRedirect(res: ServerResponse, location: string, extraCookie?: string): void {
+  const headers: Record<string, string> = { location, "cache-control": "no-store" };
+  if (extraCookie) headers["set-cookie"] = extraCookie;
+  res.writeHead(302, headers);
+  res.end();
+}
+
+async function handleGoogleStart(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  if (!googleEnabled()) return json(res, 404, { error: "google sign-in not configured" });
+  const state = crypto.randomUUID();
+  const redirectUri = `${PUBLIC_URL}/auth/google/callback`;
+  const authUrl = new URL(GOOGLE_AUTH_URL);
+  authUrl.search = new URLSearchParams({
+    client_id: GOOGLE_CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: "openid email profile",
+    state,
+    access_type: "online",
+    prompt: "select_account",
+  }).toString();
+  oauthRedirect(res, authUrl.toString(), `${OAUTH_STATE_COOKIE}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600`);
+}
+
+function cookieValue(req: IncomingMessage, name: string): string | undefined {
+  const raw = req.headers.cookie ?? "";
+  for (const part of raw.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(rest.join("="));
+  }
+  return undefined;
+}
+
+async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const fail = (msg: string) => oauthRedirect(res, `/?auth_error=${encodeURIComponent(msg)}`);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  const expected = cookieValue(req, OAUTH_STATE_COOKIE);
+  if (!code || !state || !expected || state !== expected) return fail("oauth state mismatch — try again");
+
+  const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: GOOGLE_CLIENT_ID,
+      client_secret: GOOGLE_CLIENT_SECRET,
+      redirect_uri: `${PUBLIC_URL}/auth/google/callback`,
+      grant_type: "authorization_code",
+    }),
+  });
+  if (!tokenRes.ok) return fail("google token exchange failed");
+  const tokenJson = await tokenRes.json() as { id_token?: string };
+  if (!tokenJson.id_token) return fail("no id_token from google");
+
+  // Verify the id_token via Google's tokeninfo endpoint (server-side, no JWT lib needed)
+  const infoRes = await fetch(`${GOOGLE_TOKENINFO_URL}?id_token=${encodeURIComponent(tokenJson.id_token)}`);
+  if (!infoRes.ok) return fail("id_token verification failed");
+  const info = await infoRes.json() as { aud?: string; sub?: string; email?: string; email_verified?: string };
+  if (info.aud !== GOOGLE_CLIENT_ID || !info.sub) return fail("id_token audience mismatch");
+  if (info.email_verified !== "true" && info.email_verified !== "1") return fail("email not verified");
+
+  const user = getOrCreateGoogleUser(info.sub, info.email ?? "");
+  oauthRedirect(res, "/", `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}`);
+}
+
 export function startPublicServer(port: number): ReturnType<typeof createServer> {
   const provider = resolveProvider({}); // public instance's own config/env
 
@@ -102,6 +183,13 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
       if (req.method === "GET" && (path === "/" || path === "/index.html")) {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         return res.end(PUBLIC_HTML);
+      }
+
+      if (req.method === "GET" && path === "/auth/google") {
+        return handleGoogleStart(req, res);
+      }
+      if (req.method === "GET" && path === "/auth/google/callback") {
+        return handleGoogleCallback(req, res, url);
       }
 
       if (req.method === "POST" && path === "/api/register") {
@@ -134,16 +222,21 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
       const user = currentUser(req);
 
       if (req.method === "GET" && path === "/api/me") {
-        if (!user) return json(res, 401, { error: "not logged in" });
+        if (!user) return json(res, 200, { user: null, googleEnabled: googleEnabled() });
         const q = checkQuota(user);
-        return json(res, 200, { username: user.username, remainingToday: q.remainingToday, remainingHour: q.remainingHour, tier: "free-chat" });
+        return json(res, 200, { user: { username: user.username, auth: user.auth }, remainingToday: q.remainingToday, remainingHour: q.remainingHour, tier: "free-chat", googleEnabled: googleEnabled() });
       }
 
       if (req.method === "DELETE" && path === "/api/account") {
         if (!user) return json(res, 401, { error: "not logged in" });
-        const body = await readJson(req);
-        const password = typeof body.password === "string" ? body.password : "";
-        if (!deleteUser(user.username, password)) return json(res, 403, { error: "wrong password" });
+        if (user.auth === "google") {
+          // Google users proved identity via OAuth — no password to re-check
+          if (!deleteUserById(user)) return json(res, 500, { error: "delete failed" });
+        } else {
+          const body = await readJson(req);
+          const password = typeof body.password === "string" ? body.password : "";
+          if (!deleteUser(user.username, password)) return json(res, 403, { error: "wrong password" });
+        }
         histories.delete(user.id);
         res.writeHead(200, { "content-type": "application/json", "set-cookie": clearCookie() });
         return res.end(JSON.stringify({ ok: true }));
@@ -179,7 +272,7 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
 
         history.push({ role: "assistant", content: reply });
         recordMessage(user);
-        const q2 = checkQuota(getUser(user.username) ?? user);
+        const q2 = checkQuota(getUserById(user.id) ?? user);
         return json(res, 200, { reply, remainingToday: q2.remainingToday, remainingHour: q2.remainingHour });
       }
 

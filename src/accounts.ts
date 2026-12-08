@@ -11,8 +11,11 @@ import { brosDir } from "./config.ts";
 
 export interface UserAccount {
   id: string;
-  username: string;
-  passHash: string; // scrypt$<saltB64>$<hashB64>
+  username: string;   // display name: email for Google users, chosen name for password users
+  passHash: string; // scrypt$<saltB64>$<hashB64> — "" for OAuth-only users
+  auth: "password" | "google";
+  googleSub?: string; // Google `sub` claim — stable unique id
+  email?: string;
   createdAt: string;
   /** Quota window state — counters only, never content. */
   dayStart: string;   // YYYY-MM-DD (UTC)
@@ -86,6 +89,7 @@ export function createUser(username: string, password: string): { ok: true; user
     id: randomUUID(),
     username: name,
     passHash: hashPassword(password),
+    auth: "password",
     createdAt: now.toISOString(),
     dayStart: now.toISOString().slice(0, 10),
     msgsToday: 0,
@@ -105,9 +109,51 @@ export function verifyUser(username: string, password: string): UserAccount | nu
   return user;
 }
 
+/** Get-or-create a user from a verified Google identity. Keyed by `sub` (stable). */
+export function getOrCreateGoogleUser(sub: string, email: string): UserAccount {
+  const s = load();
+  const key = `g_${sub}`;
+  const existing = s.users[key];
+  if (existing) {
+    if (email && existing.email !== email) { existing.email = email; save(s); }
+    return existing;
+  }
+  const now = new Date();
+  const user: UserAccount = {
+    id: randomUUID(),
+    username: email || `user_${sub.slice(0, 8)}`,
+    passHash: "",
+    auth: "google",
+    googleSub: sub,
+    email,
+    createdAt: now.toISOString(),
+    dayStart: now.toISOString().slice(0, 10),
+    msgsToday: 0,
+    hourStart: now.getTime(),
+    msgsHour: 0,
+  };
+  s.users[key] = user;
+  save(s);
+  return user;
+}
+
+export function deleteUserById(user: UserAccount): boolean {
+  const s = load();
+  const key = user.auth === "google" && user.googleSub ? `g_${user.googleSub}` : user.username;
+  if (!s.users[key]) return false;
+  delete s.users[key];
+  save(s);
+  return true;
+}
+
 export function getUser(username: string): UserAccount | null {
   const name = validateUsername(username);
   return name ? load().users[name] ?? null : null;
+}
+
+export function getUserById(id: string): UserAccount | null {
+  for (const u of Object.values(load().users)) if (u.id === id) return u;
+  return null;
 }
 
 export function deleteUser(username: string, password: string): boolean {
