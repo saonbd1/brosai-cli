@@ -161,7 +161,11 @@ export function startWebServer(opts: {
       const cookieToken = cookieVal("brosai_token") ?? "";
       const provided = req.headers["x-bros-token"] ?? url.searchParams.get("token") ?? cookieToken;
       if (WEB_TOKEN && provided === WEB_TOKEN) authorized = true;
-      else if (googleAuth && validAdminToken(cookieVal("brosai_admin"))) authorized = true;
+      else if (googleAuth) {
+        const ac = cookieVal("brosai_admin");
+        if (ac && !validAdminToken(ac)) console.error("[web] brosai_admin cookie present but invalid");
+        if (validAdminToken(ac)) authorized = true;
+      }
     }
     if (!authorized) {
       // Browser page loads get the login screen; API calls get a JSON 401.

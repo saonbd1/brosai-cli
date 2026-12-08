@@ -74,7 +74,7 @@ export function validAdminToken(token: string | undefined): boolean {
 }
 
 export function sessionCookie(token: string): string {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}`;
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}`;
 }
 
 export function clearSessionCookie(): string {
@@ -110,7 +110,7 @@ export function handleGoogleStart(req: IncomingMessage, res: ServerResponse): vo
     access_type: "online",
     prompt: "select_account",
   }).toString();
-  redirect(res, authUrl.toString(), `${STATE_COOKIE}=${state}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600`);
+  redirect(res, authUrl.toString(), `${STATE_COOKIE}=${state}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600`);
 }
 
 export async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {

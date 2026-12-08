@@ -324,10 +324,13 @@ export const DASHBOARD_HTML = `<!doctype html>
       </div>
       <div class="user">
         <span class="av" id="userAv">BR</span>
-        <div style="min-width:0">
+        <div style="min-width:0;flex:1">
           <div class="user-nm" id="userName">workspace</div>
           <div class="user-sub" id="hostAddr">127.0.0.1</div>
         </div>
+        <button class="ib" id="signOut" title="Sign out" aria-label="Sign out" style="flex:0 0 auto">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 12H4M10 8l-4 4 4 4"></path><path d="M20 4v16"></path></svg>
+        </button>
       </div>
     </aside>
 
@@ -663,6 +666,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     async function deleteChat(file){if(!file||!confirm('Delete this session? This cannot be undone.'))return;const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'delete',file})});if(r.error){addError(r.error);return}if(currentFile===file){currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail()}await loadSessions(currentFile);getState()}
     $('sessions').onclick=e=>{const del=e.target.closest('[data-del]');if(del){deleteChat(del.dataset.del);return}const b=e.target.closest('.session');if(b)openSession(b.dataset.file)};
     $('newChat').onclick=async()=>{previewFile=null;await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'new'})});currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail();renderSessions();closeSheets();input.focus()};
+    $('signOut').onclick=async()=>{await api('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});location.reload()};
     /* sheets */
     const sidePanel=$('sidePanel'),railPanel=$('railPanel'),scrim=$('scrim'),app=$('app');
     const railSheet=()=>matchMedia('(max-width:1199px)').matches;
