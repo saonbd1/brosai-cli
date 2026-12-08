@@ -181,7 +181,7 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
     const path = url.pathname;
     try {
-      if (req.method === "GET" && (path === "/" || path === "/index.html")) {
+      if (req.method === "GET" && (path === "/" || path === "/index.html" || path === "/login")) {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         return res.end(PUBLIC_HTML);
       }
