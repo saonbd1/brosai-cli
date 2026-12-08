@@ -206,6 +206,10 @@ brosai skills rm <name> / show <name>
 
 Checkpoints use a hidden git repo under `~/.brosai/checkpoints/` — every turn snapshots the workspace first, so `brosai undo` can restore files and remove agent-created ones. Disable with `--no-checkpoint`. Read-only shell commands (`ls`, `cat`, `git status/diff/log`, …) never prompt for approval; everything else asks `[y/n/a]` where `a` approves the rest of the session.
 
+#### Trusted mode (advanced)
+
+For operators who accept the risk, `BROSAI_SECURITY=trusted` (or `"security": {"mode": "trusted"}` in `~/.brosai/config.json`) auto-approves every command across CLI, web dashboard, and Telegram — no prompts, no allowlist needed. Run-log credential redaction and web dashboard auth stay enabled regardless. Only enable this if you understand that the agent can run any command your user account can.
+
 ### Flags
 
 | Flag | Description |

@@ -5,6 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 
 ## [Unreleased]
 
+### Added
+- Trusted security mode: `BROSAI_SECURITY=trusted` or `"security": {"mode":"trusted"}` in config.json auto-approves all commands across CLI, web, and Telegram. Default stays `standard` (approval prompts, allowlists, read-only heuristics). Run-log redaction and web auth are unaffected.
+
 ### Fixed
 - Telegram mode (and every provider/model switch in CLI and web) now sets the context window from the model instead of staying at 32,768; an explicit `--context-window` / `BROSAI_CONTEXT_WINDOW` still wins.
 - A corrupt `config.json` no longer wipes saved API keys: `readConfig` raises a clear error and keeps `config.json.corrupt`; usage stats and the update check skip a damaged file.

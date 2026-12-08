@@ -38,6 +38,7 @@ export interface BrosConfig {
   usage?: { input: number; output: number; costUsd: number; updatedAt: string };
   mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }>;
   updateCheck?: { lastCheck: string; latest?: string };
+  security?: { mode?: string };
 }
 
 export function emptyConfig(): BrosConfig {
@@ -72,6 +73,23 @@ export function readConfig(): BrosConfig {
 
 function backupCorrupt(p: string): void {
   try { if (!existsSync(`${p}.corrupt`)) copyFileSync(p, `${p}.corrupt`); } catch {}
+}
+
+/**
+ * "standard" (default): command approvals, allowlists and read-only heuristics
+ * gate every tool action. "trusted": the operator asserts they know what they
+ * are running — approvals auto-pass. Set via BROSAI_SECURITY=trusted or
+ * config.json "security": {"mode":"trusted"}. Env wins over config.
+ * Run-log redaction and web auth stay on in both modes.
+ */
+export function securityMode(): "standard" | "trusted" {
+  const env = process.env.BROS_SECURITY;
+  if (env) return env.toLowerCase() === "trusted" ? "trusted" : "standard";
+  try {
+    return readConfig().security?.mode === "trusted" ? "trusted" : "standard";
+  } catch {
+    return "standard"; // corrupt config must never silently relax security
+  }
 }
 
 /** Atomic write with 0600 perms. */

@@ -8,7 +8,7 @@ import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer } from "./mcp.ts";
 import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
-import { ConfigCorruptError, readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage } from "./config.ts";
+import { ConfigCorruptError, readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage, securityMode } from "./config.ts";
 import { formatCost } from "./pricing.ts";
 import { VERSION, pendingUpdate } from "./update.ts";
 import type { WebApproval, WebQuestion } from "./web.ts";
@@ -551,8 +551,9 @@ async function ask(question: string): Promise<string> {
 }
 
 function makeApprover(state: { all: boolean; approved: Set<string> }) {
+  const trusted = securityMode() === "trusted";
   return async (cmd: string) => {
-    if (state.all || state.approved.has(cmd) || isAllowlisted(cmd) || isReadOnlyCommand(cmd)) return true;
+    if (trusted || state.all || state.approved.has(cmd) || isAllowlisted(cmd) || isReadOnlyCommand(cmd)) return true;
     const ans = await ask(`${C.yellow(`run command? ${cmd}`)}\n  [y=once n=deny a=all-session] `);
     if (/^a/i.test(ans)) { state.all = true; return true; }
     if (!/^y/i.test(ans)) { console.log(C.dim("  denied")); return false; }
@@ -1179,7 +1180,7 @@ async function main(): Promise<void> {
     const questions: WebQuestion[] = [];
     const webApproveState = { all: false };
     let approvalNotify: (() => void) | undefined;
-    opts.approveFn = makeWebApprover(approvals, webApproveState, (cmd) => opts.yes || isReadOnlyCommand(cmd) || isAllowlisted(cmd), () => approvalNotify?.());
+    opts.approveFn = makeWebApprover(approvals, webApproveState, (cmd) => opts.yes || securityMode() === "trusted" || isReadOnlyCommand(cmd) || isAllowlisted(cmd), () => approvalNotify?.());
     opts.askFn = makeWebAsker(questions);
     const control = {
       getState: () => ({

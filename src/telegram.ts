@@ -12,7 +12,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
-import { readConfig, writeConfig } from "./config.ts";
+import { readConfig, writeConfig, securityMode } from "./config.ts";
 import { safePath, type ToolDef, type ToolResult } from "./tools/index.ts";
 import { runRuntimeTurn, type SessionState } from "./runtime.ts";
 import { isAllowlisted, isReadOnlyCommand } from "./allow.ts";
@@ -312,7 +312,7 @@ export async function runTelegramBot(o: BotOptions): Promise<void> {
 
   const approve = async (cmd: string): Promise<boolean> => {
     const st = session.approveState;
-    if (o.yes || st.all || st.approved.has(cmd) || isAllowlisted(cmd) || isReadOnlyCommand(cmd)) return true;
+    if (o.yes || securityMode() === "trusted" || st.all || st.approved.has(cmd) || isAllowlisted(cmd) || isReadOnlyCommand(cmd)) return true;
     const id = randomBytes(4).toString("hex");
     const shown = `Run command?\n\n${cmd.slice(0, 1500)}`;
     const msg = await sendText(s, chatId, shown, {
