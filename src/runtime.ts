@@ -138,10 +138,15 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
         provider: provider.def.id,
         model: provider.model,
         cwd: session.cwd,
-        history: session.history,
+        history: session.history.slice(0, -1), // prompt already appended above; runAgent re-adds it
       });
     } catch {} // persistence is best-effort mid-turn; the final save below reports failures
   };
+
+  // The user prompt is persisted BEFORE the turn starts, so even a hard crash
+  // resumes with the question that started the work, not just the tool results.
+  session.history.push({ role: "user", content: prompt, images: opts.images?.length ? opts.images : undefined });
+  persist(true);
 
   let result;
   try {
@@ -214,7 +219,6 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     throw e;
   }
 
-  session.history.push({ role: "user", content: prompt, images: opts.images?.length ? opts.images : undefined });
   session.history.push(...result.messages);
   session.steps += result.steps;
 
