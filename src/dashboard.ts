@@ -128,7 +128,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     .tool-body{border-top:1px solid var(--line);padding:12px 15px}
     .tool-body pre{margin:0;white-space:pre-wrap;word-break:break-word;color:#9fadc6;font-family:var(--mono);font-size:11.5px;line-height:19px}
 
-    #approvalStack{max-height:45vh;max-height:45dvh;overflow-y:auto;overscroll-behavior:contain;padding:0 24px}
+    #approvalStack{flex:0 0 auto;max-height:45vh;max-height:45dvh;overflow-y:auto;overscroll-behavior:contain;padding:0 24px}
     .approval{max-width:840px;margin:4px auto 12px;border:1px solid #d29922aa;border-radius:9px;background:#1b1609;overflow:hidden}
     .approval-head{height:40px;display:flex;align-items:center;gap:9px;padding:0 15px;color:var(--amber);font-size:12.5px;font-weight:600}
     .approval-head svg{flex:0 0 auto}
