@@ -13,13 +13,11 @@ import { createRunLogger, teeEvents, logsDir } from "./runlog.ts";
 import { join } from "node:path";
 import type { ChatMessage } from "./providers/index.ts";
 
-export const PLAN_PROMPT = `${SYSTEM_PROMPT}
+export const PLAN_PROMPT = SYSTEM_PROMPT + "\n\nPLAN MODE: You are in plan mode. You may ONLY use read-only tools (read_file, glob, grep, list_dir, web_fetch, load_skill, todo_write) — no writes, edits, or commands. Investigate the codebase, then output a concrete step-by-step implementation plan. Do NOT make any changes. End your reply with the plan clearly formatted.";
 
-PLAN MODE: You are in plan mode. You may ONLY use read-only tools (read_file, glob, grep, list_dir, web_fetch, load_skill, todo_write) — no writes, edits, or commands. Investigate the codebase, then output a concrete step-by-step implementation plan. Do NOT make any changes. End your reply with the plan clearly formatted.`;
+export const SUBAGENT_ACT_PROMPT = SYSTEM_PROMPT + "\n\nYou are a sub-agent spawned by a parent agent. Complete the delegated task autonomously and report back concisely: what you did, key findings, files changed, and anything the parent must know. You cannot spawn further sub-agents.";
 
-export const SUBAGENT_ACT_PROMPT = `${SYSTEM_PROMPT}\n\nYou are a sub-agent spawned by a parent agent. Complete the delegated task autonomously and report back concisely: what you did, key findings, files changed, and anything the parent must know. You cannot spawn further sub-agents.`;
-
-export const SUBAGENT_EXPLORE_PROMPT = `You are a read-only exploration sub-agent. Investigate the workspace using read_file, glob, grep, and list_dir only — make NO changes. Report concise findings: relevant files, how things work, and answers to the delegated question.`;
+export const SUBAGENT_EXPLORE_PROMPT = "You are a read-only exploration sub-agent. Investigate the workspace using read_file, glob, grep, and list_dir only — make NO changes. Report concise findings: relevant files, how things work, and answers to the delegated question.";
 
 export const READONLY_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "todo_write", "load_skill", "ask_question"]);
 
@@ -118,25 +116,73 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
 
   const basePrompt = session.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT;
   const todoContext = session.todos.length
-    ? `\n\nCurrent task list (use todo_write to update):\n${session.todos.map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? ">" : " "}] ${t.content}`).join("\n")}`
+    ? "\n\nCurrent task list (use todo_write to update):\n" + session.todos.map((t) => "- [" + (t.status === "completed" ? "x" : t.status === "in_progress" ? ">" : " ") + "] " + t.content).join("\n")
     : "";
 
   const allDefs = () => session.mode === "plan"
     ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
     : [...TOOLS, ...MCP_MANAGE_TOOLS, ...visibleMcpDefs(session)];
 
+  // Incremental persistence: the session is saved as the turn progresses
+  // (at most once per 3s), so a connection drop or crash mid-turn loses at
+  // most the last tool step — not the whole turn. --continue/--resume then
+  // picks up from the last completed step instead of the previous turn.
+  // Saved history must end on a complete exchange: an assistant message with
+  // unanswered tool_calls (or a partial tool-result run) would be rejected by
+  // providers on resume. Trim trailing incomplete tool-call sequences.
+  const safeHistory = (h: ChatMessage[]) => {
+    let end = h.length;
+    let i = end - 1;
+    if (i >= 0 && h[i].role === "tool") {
+      while (i >= 0 && h[i].role === "tool") i--;
+      const m = h[i];
+      const need = m?.role === "assistant" ? m.tool_calls?.length ?? 0 : 0;
+      if (m?.role !== "assistant" || end - 1 - i < need) end = i;
+    } else if (i >= 0 && h[i].role === "assistant" && h[i].tool_calls?.length) {
+      end = i;
+    }
+    return h.slice(0, end);
+  };
+
+  let lastPersist = 0;
+  const persist = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastPersist < 3_000) return;
+    lastPersist = now;
+    try {
+      session.sessionFile = saveSession({
+        file: session.sessionFile,
+        provider: provider.def.id,
+        model: provider.model,
+        cwd: session.cwd,
+        history: safeHistory(session.history),
+      });
+    } catch {} // persistence is best-effort mid-turn; the final save below reports failures
+  };
+
+  // The user prompt is persisted BEFORE the turn starts, so even a hard crash
+  // resumes with the question that started the work, not just the tool results.
+  session.history.push({ role: "user", content: prompt, images: opts.images?.length ? opts.images : undefined });
+  persist(true);
+
   let result;
   try {
     result = await runAgent(prompt, {
     provider,
     cwd: session.cwd,
-    history: session.history,
+    // session.history already ends with this prompt; runAgent appends it
+    // itself, so pass the history without it to avoid a duplicate user message.
+    history: session.history.slice(0, -1),
     systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd),
     toolDefs: allDefs,
     maxSteps: opts.maxSteps ?? 100,
     contextWindow,
     compactProvider: side,
     signal: opts.signal,
+    onNewMessage: (m) => {
+      session.history.push(m);
+      persist();
+    },
     ctx: {
       approve,
       ask,
@@ -192,8 +238,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     throw e;
   }
 
-  session.history.push({ role: "user", content: prompt, images: opts.images?.length ? opts.images : undefined });
-  session.history.push(...result.messages);
+  // result.messages were already appended to session.history via onNewMessage.
   session.steps += result.steps;
 
   const turnCost = estimateCost(provider.def.id, provider.model, result.usage.input, result.usage.output, result.usage.cacheRead, result.usage.cacheWrite);
@@ -207,6 +252,17 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     cwd: session.cwd,
     history: session.history,
   });
+  lastPersist = Date.now();
+
+  // Provider failure reported by the agent loop: the partial turn is saved above
+  // (so resume works), then the error surfaces to the caller.
+  if (result.error) {
+    log.record("error", { message: result.error, partial: true, steps: result.steps });
+    log.record("turn", { steps: result.steps, cancelled: result.cancelled, usage: result.usage });
+    log.close();
+    throw new Error(result.error);
+  }
+
   log.record("turn", { steps: result.steps, cancelled: result.cancelled, usage: result.usage });
 
   const last = result.messages.at(-1);
@@ -219,7 +275,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
 export async function fetchModelList(baseUrl: string): Promise<string[]> {
   try {
     const root = baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
-    for (const u of [`${baseUrl.replace(/\/+$/, "")}/models`, `${root}/api/tags`]) {
+    for (const u of [baseUrl.replace(/\/+$/, "") + "/models", root + "/api/tags"]) {
       const res = await fetch(u, { signal: AbortSignal.timeout(8_000) });
       if (!res.ok) continue;
       const d: any = await res.json();
