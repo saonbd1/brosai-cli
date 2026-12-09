@@ -624,7 +624,7 @@
       }catch(e){if(!curAbort?.signal.aborted){ai.classList.remove('streaming');addError(e.message)}}
       finally{ai.classList.remove('streaming');if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(stopped)</span>';curAbort=null;$('stop').classList.add('hidden');$('send').disabled=false;pendingImages=0;$('imgChips').innerHTML='';scroll();pollApprovals();getState()}
     }
-    $('send').onclick=send;$('stop').onclick=()=>{curAbort?.abort();$('stop').classList.add('hidden')};
+    $('send').onclick=send;$('stop').onclick=()=>{curAbort?.abort();fetch('/api/stop',{method:'POST'}).catch(()=>{});$('stop').classList.add('hidden')};
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}if(e.key==='Escape')curAbort?.abort()};
     input.oninput=()=>{input.style.height='24px';input.style.height=Math.min(input.scrollHeight,160)+'px'};
     messages.addEventListener('click',e=>{const b=e.target.closest('.prompt');if(!b)return;input.value=b.dataset.prompt;send()});

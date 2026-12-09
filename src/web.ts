@@ -124,6 +124,10 @@ export function startWebServer(opts: {
   };
   const denyAllApprovals = () => { for (const a of approvals.splice(0)) { emitApprovals(); a.resolve(false); } };
   const dropAllQuestions = () => { for (const q of questions.splice(0)) q.resolve(null); };
+  // The in-flight turn's abort handle. A dropped SSE connection must NOT kill
+  // the turn — only an explicit /api/stop does. Progress is persisted
+  // incrementally, so a reconnecting client sees the finished work.
+  let activeTurn: AbortController | null = null;
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -354,6 +358,10 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const { index } = await readBody();
         return json(200, ctl.toggleTodo(Number(index)));
       }
+      if (req.method === "POST" && url.pathname === "/api/stop") {
+        activeTurn?.abort();
+        return json(200, { ok: true });
+      }
       if (req.method === "POST" && url.pathname === "/api/approve-all" && ctl?.approveAll) {
         ctl.approveAll();
         for (const a of approvals.splice(0)) a.resolve(true);
@@ -378,9 +386,10 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         }
         if (stream) {
           const ac = new AbortController();
-          // A cancelled/closed stream must also release any approval the agent is waiting on, or the turn hangs forever.
+          // Abort (via /api/stop) must release any approval/question the agent
+          // is waiting on, or the turn hangs forever.
           ac.signal.addEventListener("abort", () => { denyAllApprovals(); dropAllQuestions(); }, { once: true });
-          res.on("close", () => { if (!res.writableFinished) ac.abort(); });
+          activeTurn = ac;
           res.writeHead(200, {
             "content-type": "text/event-stream; charset=utf-8",
             "cache-control": "no-cache",
@@ -402,6 +411,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
             emit("error", { error: e instanceof Error ? e.message : String(e) });
           } finally {
             busy = false;
+            if (activeTurn === ac) activeTurn = null;
             clearInterval(hb);
           }
           res.end();
@@ -440,7 +450,14 @@ export function makeWebAsker(questions: WebQuestion[]) {
   return (q: { question: string; options?: string[] }) =>
     new Promise<string | null>((resolve) => {
       const id = nextId++;
-      questions.push({ id, question: q.question.slice(0, 1000), options: q.options?.slice(0, 8), resolve });
+      const entry: WebQuestion = { id, question: q.question.slice(0, 1000), options: q.options?.slice(0, 8), resolve };
+      questions.push(entry);
+      // Auto-skip after 5 min — same as Telegram — so a turn can't hang on a
+      // question whose client disconnected and never came back.
+      setTimeout(() => {
+        const i = questions.indexOf(entry);
+        if (i >= 0) { questions.splice(i, 1); resolve(null); }
+      }, 5 * 60_000).unref();
     });
 }
 
@@ -451,14 +468,23 @@ export function makeWebApprover(approvals: WebApproval[], state: { all: boolean 
     new Promise<{ ok: boolean; all?: boolean }>((resolve) => {
       if (state.all || autoApprove?.(cmd)) return resolve({ ok: true, all: !!state.all });
       const id = nextId++;
-      approvals.push({
+      const entry: WebApproval = {
         id,
         cmd,
         resolve: (ok, all) => {
+          clearTimeout(timer);
           if (all) state.all = true;
           resolve({ ok, all });
         },
-      });
+      };
+      approvals.push(entry);
+      // Auto-deny after 5 min — same as Telegram — so a turn can't hang on an
+      // approval whose client disconnected and never came back.
+      const timer = setTimeout(() => {
+        const i = approvals.indexOf(entry);
+        if (i >= 0) { approvals.splice(i, 1); onPending?.(); entry.resolve(false); }
+      }, 5 * 60_000);
+      timer.unref();
       onPending?.();
     }).then((r) => r.ok);
 }
