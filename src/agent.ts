@@ -39,6 +39,8 @@ export interface AgentResult {
   steps: number;
   usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number };
   cancelled: boolean;
+  /** Set when a provider failure ended the turn mid-flight; the partial messages above are still valid. */
+  error?: string;
 }
 
 const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill", "web_search"]);
@@ -74,7 +76,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
   // burns tokens without shrinking anything.
   let compactedThisTurn = false;
   // Per-provider step telemetry: makes slow models legible instead of looking hung.
-  const perfKey = `${opts.provider.def.id}:${opts.provider.model}`;
+  const perfKey = opts.provider.def.id + ":" + opts.provider.model;
   let lastStep: { ms: number; tps: number } | null = null;
 
   while (steps < maxSteps) {
@@ -105,15 +107,15 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
         const compacted = await compactHistory(opts.compactProvider ?? opts.provider, rest, opts.contextWindow, false, opts.provider);
         if (compacted.action !== "none") {
           messages.splice(1, messages.length - 1, ...compacted.messages);
-          opts.events?.onText?.(`\n\n_(context ${compacted.action === "summarized" ? "compacted" : "truncated — summarization unavailable"})_\n\n`);
+          opts.events?.onText?.("\n\n_(context " + (compacted.action === "summarized" ? "compacted" : "truncated — summarization unavailable") + ")_\n\n");
         }
       }
     }
 
     const est = stepEstimate(perfKey);
-    const estTxt = est ? ` · ~${Math.max(1, Math.round(est.avgMs / 1000))}s/step` : "";
-    const lastTxt = lastStep ? ` · last ${Math.round(lastStep.ms / 1000)}s${lastStep.tps ? `/${lastStep.tps.toFixed(1)}t/s` : ""}` : "";
-    opts.events?.onStatus?.(`step ${steps}${estTxt}${lastTxt}`);
+    const estTxt = est ? " · ~" + Math.max(1, Math.round(est.avgMs / 1000)) + "s/step" : "";
+    const lastTxt = lastStep ? " · last " + Math.round(lastStep.ms / 1000) + "s" + (lastStep.tps ? "/" + lastStep.tps.toFixed(1) + "t/s" : "") : "";
+    opts.events?.onStatus?.("step " + steps + estTxt + lastTxt);
     const stepStart = Date.now();
     let stepIn = 0, stepOut = 0;
     try {
@@ -126,12 +128,30 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
           usage.cacheRead += ev.cacheRead ?? 0; usage.cacheWrite += ev.cacheWrite ?? 0;
           opts.events?.onUsage?.(ev.input, ev.output);
         }
-        else if (ev.type === "warning") opts.events?.onText?.(`\n\n_⚠ ${ev.message}_\n\n`);
+        else if (ev.type === "warning") opts.events?.onText?.("\n\n_⚠ " + ev.message + "_\n\n");
         else if (ev.type === "error") throw new Error(ev.message);
       }
     } catch (e) {
       if (opts.signal?.aborted) { cancelled = true; break; }
-      throw e;
+      // Provider failure mid-turn: don't discard everything. Any partial text
+      // becomes a (possibly unfinished) assistant message so the saved history
+      // stays usable for resume, and the error is reported on the result.
+      // Usage already counted this step's streamed tokens via onUsage.
+      const msg = e instanceof Error ? e.message : String(e);
+      if (turnContent || toolCalls.length) {
+        pushNew({
+          role: "assistant",
+          content: turnContent || null,
+          tool_calls: toolCalls.length
+            ? toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.name, arguments: tc.arguments } }))
+            : undefined,
+        });
+        // Emitting tool_calls without results would corrupt history on resume.
+        for (const tc of toolCalls) {
+          pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: "Provider error before this tool ran" });
+        }
+      }
+      return { messages: newMsgs, steps, usage, cancelled: false, error: msg };
     }
     if (opts.signal?.aborted) { cancelled = true; break; }
     {

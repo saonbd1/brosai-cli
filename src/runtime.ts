@@ -13,13 +13,11 @@ import { createRunLogger, teeEvents, logsDir } from "./runlog.ts";
 import { join } from "node:path";
 import type { ChatMessage } from "./providers/index.ts";
 
-export const PLAN_PROMPT = `${SYSTEM_PROMPT}
+export const PLAN_PROMPT = SYSTEM_PROMPT + "\n\nPLAN MODE: You are in plan mode. You may ONLY use read-only tools (read_file, glob, grep, list_dir, web_fetch, load_skill, todo_write) — no writes, edits, or commands. Investigate the codebase, then output a concrete step-by-step implementation plan. Do NOT make any changes. End your reply with the plan clearly formatted.";
 
-PLAN MODE: You are in plan mode. You may ONLY use read-only tools (read_file, glob, grep, list_dir, web_fetch, load_skill, todo_write) — no writes, edits, or commands. Investigate the codebase, then output a concrete step-by-step implementation plan. Do NOT make any changes. End your reply with the plan clearly formatted.`;
+export const SUBAGENT_ACT_PROMPT = SYSTEM_PROMPT + "\n\nYou are a sub-agent spawned by a parent agent. Complete the delegated task autonomously and report back concisely: what you did, key findings, files changed, and anything the parent must know. You cannot spawn further sub-agents.";
 
-export const SUBAGENT_ACT_PROMPT = `${SYSTEM_PROMPT}\n\nYou are a sub-agent spawned by a parent agent. Complete the delegated task autonomously and report back concisely: what you did, key findings, files changed, and anything the parent must know. You cannot spawn further sub-agents.`;
-
-export const SUBAGENT_EXPLORE_PROMPT = `You are a read-only exploration sub-agent. Investigate the workspace using read_file, glob, grep, and list_dir only — make NO changes. Report concise findings: relevant files, how things work, and answers to the delegated question.`;
+export const SUBAGENT_EXPLORE_PROMPT = "You are a read-only exploration sub-agent. Investigate the workspace using read_file, glob, grep, and list_dir only — make NO changes. Report concise findings: relevant files, how things work, and answers to the delegated question.";
 
 export const READONLY_TOOLS = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "todo_write", "load_skill", "ask_question"]);
 
@@ -118,7 +116,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
 
   const basePrompt = session.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT;
   const todoContext = session.todos.length
-    ? `\n\nCurrent task list (use todo_write to update):\n${session.todos.map((t) => `- [${t.status === "completed" ? "x" : t.status === "in_progress" ? ">" : " "}] ${t.content}`).join("\n")}`
+    ? "\n\nCurrent task list (use todo_write to update):\n" + session.todos.map((t) => "- [" + (t.status === "completed" ? "x" : t.status === "in_progress" ? ">" : " ") + "] " + t.content).join("\n")
     : "";
 
   const allDefs = () => session.mode === "plan"
@@ -207,6 +205,16 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     cwd: session.cwd,
     history: session.history,
   });
+
+  // Provider failure reported by the agent loop: the partial turn is saved above
+  // (so resume works), then the error surfaces to the caller.
+  if (result.error) {
+    log.record("error", { message: result.error, partial: true, steps: result.steps });
+    log.record("turn", { steps: result.steps, cancelled: result.cancelled, usage: result.usage });
+    log.close();
+    throw new Error(result.error);
+  }
+
   log.record("turn", { steps: result.steps, cancelled: result.cancelled, usage: result.usage });
 
   const last = result.messages.at(-1);
@@ -219,7 +227,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
 export async function fetchModelList(baseUrl: string): Promise<string[]> {
   try {
     const root = baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
-    for (const u of [`${baseUrl.replace(/\/+$/, "")}/models`, `${root}/api/tags`]) {
+    for (const u of [baseUrl.replace(/\/+$/, "") + "/models", root + "/api/tags"]) {
       const res = await fetch(u, { signal: AbortSignal.timeout(8_000) });
       if (!res.ok) continue;
       const d: any = await res.json();
@@ -233,6 +241,6 @@ export async function fetchModelList(baseUrl: string): Promise<string[]> {
 export function ollamaApiRoot(): string {
   const cfgBase = readConfig().providers.ollama?.settings?.baseUrl;
   const defBase = getProvider("ollama")?.baseUrl ?? "http://localhost:11434/v1";
-  const raw = (process.env.BROSAI_OLLAMA_URL?.trim() || process.env.OLLAMA_BASE_URL?.trim() || cfgBase || defBase).replace(/\/+$/, "");
+  const raw = (process.env.BROS_DIR?.trim() || process.env.BROSAI_OLLAMA_URL?.trim() || process.env.OLLAMA_BASE_URL?.trim() || cfgBase || defBase).replace(/\/+$/, "");
   return raw.endsWith("/v1") ? raw.slice(0, -3) : raw;
 }
