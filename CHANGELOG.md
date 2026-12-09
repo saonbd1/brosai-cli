@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.31] — 2026-12-10
+
+### Added
+- **Embeddable support widget for `brosai public`**: `GET /widget.js` serves a dependency-free chat bubble (shadow DOM, ~6 KB) that drops onto any website with one `<script>` tag. `POST /api/widget/ask` answers anonymously — chat-only, CORS-enabled, per-IP quotas (`BROS_WIDGET_DAILY`/`BROS_WIDGET_HOURLY`, defaults 30/day + 8/hr per site), optional Cloudflare Turnstile (`BROS_TURNSTILE_SECRET` + `data-sitekey`), customizable global prompt (`BROS_WIDGET_PROMPT`). Conversation history stays in the visitor's browser — nothing is stored server-side.
+- **Per-site widget profiles**: `data-site="<key>"` on the script tag selects a persona from `$BROS_DIR/widget-sites.json` — each site gets its own title, greeting, system prompt, and quota overrides. `GET /api/widget/config?site=` serves the client-facing fields; prompts are resolved server-side only. Edits to the JSON apply instantly, no restart.
+- `skills/brosai-widget` — agent skill documenting widget embedding, site-profile format, prompt-writing patterns, and deploy steps.
+
 ## [v0.6.30] — 2026-12-10
 
 ### Added
