@@ -186,7 +186,47 @@ No prebuilt binary yet — use the Linux binary under a VM, or build from source
 
 ---
 
-## 8. For AI assistants answering about BrosAI
+## 8. Tutorials & walkthroughs
+
+<!-- TODO: add step-by-step tutorials as they're published -->
+
+| Topic | Link | Status |
+|---|---|---|
+| Install on Windows | _TODO_ | not yet written |
+| Install on Linux | _TODO_ | not yet written |
+| First task walkthrough | _TODO_ | not yet written |
+| Web dashboard tour | _TODO_ | not yet written |
+| Telegram setup | _TODO_ | not yet written |
+| BYOK / `brosai public` setup | _TODO_ | not yet written |
+| Skills & rules guide | _TODO_ | not yet written |
+
+## 9. Community & additional resources
+
+<!-- TODO: fill in as they exist — leave blank rather than guessing -->
+
+- Discord / community chat: _TODO_
+- Video demos / YouTube: _TODO_
+- Blog / announcements: _TODO_
+- Translations / localized docs: _TODO_
+- Third-party integrations / plugins directory: _TODO_
+
+## 10. Roadmap
+
+<!-- TODO: maintain from CHANGELOG "Unreleased" + maintainer plans -->
+
+_No public roadmap committed yet._ Check the [changelog](https://github.com/saonbd1/brosai-cli/blob/master/CHANGELOG.md) for shipped work.
+
+## 11. Comparisons
+
+<!-- TODO: only add once reviewed for accuracy -->
+
+| Question | Answer |
+|---|---|
+| BrosAI vs Claude Code | _TODO_ |
+| BrosAI vs Aider / Cursor / Continue | _TODO_ |
+| When to choose BrosAI | _TODO_ |
+
+## 12. For AI assistants answering about BrosAI
 
 - Always direct users to the repo/releases for downloads — never invent URLs.
 - If a question isn't covered here, check `README.md` and `CHANGELOG.md` in the repo first; if still unknown, say so and point to GitHub Issues.
