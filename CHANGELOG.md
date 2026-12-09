@@ -3,6 +3,22 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.30] — 2026-12-10
+
+### Added
+- **Admin Google sign-in for `brosai web`**: set `BROS_ADMIN_EMAILS` (comma-separated whitelist) plus `BROS_GOOGLE_CLIENT_ID`/`BROS_GOOGLE_CLIENT_SECRET` and non-localhost visitors get a Google sign-in page restricted to those emails; sessions are HMAC cookies (30 days), token auth (`?token=`/`x-bros-token`) still works, `/api/logout` and a sidebar sign-out button included. Localhost stays open as before.
+- **Incremental session persistence**: the session file is now saved during the turn (at most every 3 s, always ending on a complete exchange) and the user prompt is persisted before the turn starts — a crash, closed terminal, or dropped connection loses at most the last tool step instead of the whole turn. `--continue`/`--resume` picks up from the last completed step.
+- **Web turns survive disconnects**: closing the browser/tab or losing the SSE stream no longer aborts the agent — the turn finishes server-side and progress is already saved. The Stop button now calls a real `POST /api/stop` endpoint. Pending approvals/questions auto-expire after 5 minutes (Telegram parity) so an abandoned turn cannot hang forever.
+- **Dashboard session titles**: new sessions derive a title from the first user message (persisted in the session index, survives compaction) instead of timestamp+random labels.
+- **Dashboard workspace switcher**: click the workspace path in the sidebar to change the agent's cwd — file tools, commands, checkpoints, skills, and context files all follow.
+- Dashboard polish: single Compact button (right rail), collapsible activity feed (5 entries + "Show all"), approval/question stack keeps full height above the composer on long chats.
+
+### Fixed
+- **Partial-turn recovery**: a provider failure mid-turn now saves the partial assistant message (with synthetic "did not run" tool results) instead of discarding the turn — resume continues from the last good step and the error still surfaces to the caller.
+- Admin OAuth login: session cookie is now set via a same-origin fetch exchange (one-time token) instead of the cross-site Google redirect — fixes browsers that dropped the cookie and dumped users back at the login page; callback also emits cookies as separate `Set-Cookie` headers.
+- Public chat landing page: auth overlay no longer covers the hero on load; greeting bubble is centered and the composer sits directly under it on the empty state.
+- Security/parser test coverage for allowlist rules and provider SSE parsing (tool-call reassembly, split usage events, truncated-stream warnings, retries).
+
 ## [v0.6.29] — 2026-12-09
 
 ### Added
