@@ -32,6 +32,8 @@ export interface AgentOptions {
   contextWindow?: number;
   /** Cheaper model for mid-turn compaction summaries; falls back to `provider` on failure. */
   compactProvider?: ResolvedProvider;
+  /** Called for each message the agent produces (assistant/tool) as it happens, so hosts can persist progress incrementally. */
+  onNewMessage?: (m: ChatMessage) => void;
 }
 
 export interface AgentResult {
@@ -70,7 +72,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
   // Messages produced by THIS turn, collected separately: mid-turn compaction
   // splices `messages`, so positional slicing can't be trusted to find them.
   const newMsgs: ChatMessage[] = [];
-  const pushNew = (m: ChatMessage) => { messages.push(m); newMsgs.push(m); };
+  const pushNew = (m: ChatMessage) => { messages.push(m); newMsgs.push(m); opts.onNewMessage?.(m); };
   // Compact at most once per turn: if history is still over budget afterwards
   // it's because the kept tail dominates, and re-summarizing every step just
   // burns tokens without shrinking anything.

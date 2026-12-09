@@ -123,6 +123,26 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
     : [...TOOLS, ...MCP_MANAGE_TOOLS, ...visibleMcpDefs(session)];
 
+  // Incremental persistence: the session is saved as the turn progresses
+  // (at most once per 3s), so a connection drop or crash mid-turn loses at
+  // most the last tool step — not the whole turn. --continue/--resume then
+  // picks up from the last completed step instead of the previous turn.
+  let lastPersist = 0;
+  const persist = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastPersist < 3_000) return;
+    lastPersist = now;
+    try {
+      session.sessionFile = saveSession({
+        file: session.sessionFile,
+        provider: provider.def.id,
+        model: provider.model,
+        cwd: session.cwd,
+        history: session.history,
+      });
+    } catch {} // persistence is best-effort mid-turn; the final save below reports failures
+  };
+
   let result;
   try {
     result = await runAgent(prompt, {
@@ -135,6 +155,10 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     contextWindow,
     compactProvider: side,
     signal: opts.signal,
+    onNewMessage: (m) => {
+      session.history.push(m);
+      persist();
+    },
     ctx: {
       approve,
       ask,
@@ -205,6 +229,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     cwd: session.cwd,
     history: session.history,
   });
+  lastPersist = Date.now();
 
   // Provider failure reported by the agent loop: the partial turn is saved above
   // (so resume works), then the error surfaces to the caller.
