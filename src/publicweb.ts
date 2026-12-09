@@ -21,6 +21,9 @@ import {
 import { resolveProvider, PROVIDERS } from "./secrets.ts";
 import { chatOnce } from "./providers/index.ts";
 import type { ChatMessage } from "./providers/index.ts";
+import { brosDir } from "./config.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const SESSION_COOKIE = "pb_session";
 const MAX_BODY = 32 * 1024;
@@ -49,8 +52,30 @@ const WIDGET_DAILY = Number(process.env.BROS_WIDGET_DAILY) || 30;
 const WIDGET_HOURLY = Number(process.env.BROS_WIDGET_HOURLY) || 8;
 const TURNSTILE_SECRET = process.env.BROS_TURNSTILE_SECRET?.trim() ?? "";
 
-/** ip -> quota counters (memory only, resets on restart) */
+/** ip|site -> quota counters (memory only, resets on restart) */
 const widgetHits = new Map<string, { day: string; dayN: number; hour: number; hourN: number }>();
+
+interface WidgetSite {
+  title?: string;
+  greeting?: string;
+  prompt?: string;
+  daily?: number;
+  hourly?: number;
+}
+
+/** Per-site widget profiles from $BROS_DIR/widget-sites.json — read per request (tiny file). */
+function widgetSites(): Record<string, WidgetSite> {
+  try {
+    const raw = readFileSync(join(brosDir(), "widget-sites.json"), "utf8");
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" ? v as Record<string, WidgetSite> : {};
+  } catch { return {}; }
+}
+
+function widgetSite(key: unknown): WidgetSite | null {
+  if (typeof key !== "string" || !/^[a-z0-9-]{1,40}$/.test(key)) return null;
+  return widgetSites()[key] ?? null;
+}
 
 function widgetIp(req: IncomingMessage): string {
   const cf = req.headers["cf-connecting-ip"];
@@ -60,14 +85,14 @@ function widgetIp(req: IncomingMessage): string {
   return req.socket.remoteAddress ?? "unknown";
 }
 
-function widgetQuota(ip: string): boolean {
+function widgetQuota(key: string, daily: number, hourly: number): boolean {
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
   const hour = now.getHours();
-  let e = widgetHits.get(ip);
-  if (!e || e.day !== day) { e = { day, dayN: 0, hour, hourN: 0 }; widgetHits.set(ip, e); }
+  let e = widgetHits.get(key);
+  if (!e || e.day !== day) { e = { day, dayN: 0, hour, hourN: 0 }; widgetHits.set(key, e); }
   if (e.hour !== hour) { e.hour = hour; e.hourN = 0; }
-  if (e.dayN >= WIDGET_DAILY || e.hourN >= WIDGET_HOURLY) return false;
+  if (e.dayN >= daily || e.hourN >= hourly) return false;
   e.dayN++; e.hourN++;
   return true;
 }
@@ -291,12 +316,19 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
       }
 
       /* ---- embeddable support widget (anonymous, per-IP quota) ---- */
-      if (path === "/widget.js" || path === "/api/widget/ask") {
+      if (path === "/widget.js" || path === "/api/widget/ask" || path === "/api/widget/config") {
         widgetCors(res);
         if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
         if (req.method === "GET" && path === "/widget.js") {
           res.writeHead(200, { "content-type": "application/javascript; charset=utf-8", "cache-control": "public, max-age=300" });
           return res.end(WIDGET_JS);
+        }
+        if (req.method === "GET" && path === "/api/widget/config") {
+          const site = widgetSite(url.searchParams.get("site"));
+          return json(res, 200, {
+            title: site?.title ?? "Support",
+            greeting: site?.greeting ?? "Hi! How can we help you?",
+          });
         }
         if (req.method === "POST" && path === "/api/widget/ask") {
           const body = await readJson(req);
@@ -308,10 +340,14 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
             const token = typeof body.token === "string" ? body.token : "";
             if (!token || !(await verifyTurnstile(token, ip))) return json(res, 403, { error: "verification failed — reload and try again" });
           }
-          if (!widgetQuota(ip)) return json(res, 429, { error: "message limit reached — please try again later" });
+          const site = widgetSite(body.site);
+          const quotaKey = ip + "|" + (typeof body.site === "string" && /^[a-z0-9-]{1,40}$/.test(body.site) ? body.site : "-");
+          if (!widgetQuota(quotaKey, site?.daily ?? WIDGET_DAILY, site?.hourly ?? WIDGET_HOURLY)) {
+            return json(res, 429, { error: "message limit reached — please try again later" });
+          }
           const history = sanitizeWidgetHistory(body.history);
           const messages: ChatMessage[] = [
-            { role: "system", content: WIDGET_PROMPT },
+            { role: "system", content: site?.prompt || WIDGET_PROMPT },
             ...history,
             { role: "user", content: text },
           ];

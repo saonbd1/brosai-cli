@@ -13,6 +13,7 @@ var TITLE=A("data-title","Support");
 var GREETING=A("data-greeting","Hi! How can we help you?");
 var COLOR=A("data-color","#5b5cf0");
 var SITEKEY=A("data-sitekey","");
+var SITE=A("data-site","");
 if(!API)return;
 while(API.slice(-1)==="/")API=API.slice(0,-1);
 
@@ -59,6 +60,7 @@ hd.children[1].textContent=TITLE;
 
 var history=[]; // {role,content} — kept client-side only, never stored server-side
 var open=false,busy=false,tsToken=null;
+var curTitle=TITLE,curGreeting=GREETING;
 
 function esc(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
 function md(t){var e=esc(t),p=e.split("\`"),o="";for(var i=0;i<p.length;i++){o+=i%2?"<code>"+p[i]+"</code>":p[i]}return o.replace(/\\n/g,"<br>")}
@@ -70,7 +72,18 @@ function add(role,text,sys){
 }
 function scroll(){msgs.scrollTop=msgs.scrollHeight}
 
-bub.onclick=function(){open=!open;panel.hidden=!open;if(open){inp.focus();if(!msgs.children.length)add("a",GREETING)}};
+bub.onclick=function(){open=!open;panel.hidden=!open;if(open){inp.focus();if(!msgs.children.length)add("a",curGreeting)}};
+
+// Per-site profile (title/greeting/persona) — server resolves data-site to a
+// prompt; the client only sends the site key, never prompt text.
+if(SITE&&/^[a-z0-9-]{1,40}$/.test(SITE)){
+  fetch(API+"/api/widget/config?site="+encodeURIComponent(SITE))
+    .then(function(r){return r.json()})
+    .then(function(j){
+      if(j&&j.title){curTitle=j.title;hd.children[1].textContent=curTitle;document.title=curTitle}
+      if(j&&j.greeting){curGreeting=j.greeting;if(open&&!msgs.children.length)add("a",curGreeting)}
+    }).catch(function(){});
+}
 
 function loadTs(){
   if(!SITEKEY||window.turnstile)return;
@@ -97,6 +110,7 @@ function submit(){
   add("u",text);
   typing.hidden=false;scroll();
   var payload={text:text,history:history.slice(0,-1)};
+  if(SITE)payload.site=SITE;
   if(tsToken)payload.token=tsToken;
   fetch(API+"/api/widget/ask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)})
     .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})})
