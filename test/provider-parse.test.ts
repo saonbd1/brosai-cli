@@ -93,7 +93,15 @@ await new Promise((r) => server3.listen(0, r));
   const p: ResolvedProvider = { ...mockProvider((server3.address() as any).port), def: { id: "anthropic", name: "mock", api: "anthropic", apiKeyEnv: [], models: [] } };
   const evs = await collect(p);
   const tcs = evs.filter((e: any) => e.type === "tool_call");
-  const usage = evs.find((e: any) => e.type === "usage") as any;
+  // Anthropic streams usage split across events: input+cache at message_start,
+  // output at message_delta — aggregate like chatOnce does.
+  const us = evs.filter((e: any) => e.type === "usage") as any[];
+  const usage = {
+    input: us.reduce((a, e) => a + e.input, 0),
+    output: us.reduce((a, e) => a + e.output, 0),
+    cacheRead: us.reduce((a, e) => a + (e.cacheRead ?? 0), 0),
+    cacheWrite: us.reduce((a, e) => a + (e.cacheWrite ?? 0), 0),
+  };
   const done = evs.find((e: any) => e.type === "done") as any;
   check("anthropic: tool_use block parsed", tcs.length === 1 && (tcs[0] as any).name === "grep" && (tcs[0] as any).id === "toolu_1");
   check("anthropic: partial json deltas concatenated", (tcs[0] as any).arguments === '{"pattern":"ab"}');

@@ -212,6 +212,12 @@ const sess: any = {
 };
 await runRuntimeTurn(sess, "log me", { approve: () => true, maxSteps: 5, noCheckpoint: true });
 logSrv.close();
+// Incremental persistence appends via onNewMessage — the final history must
+// contain each message exactly once (no double-append of result.messages).
+check("turn history: single user prompt, no duplicated messages",
+  sess.history.filter((m: any) => m.role === "user").length === 1 &&
+  new Set(sess.history.map((m: any) => JSON.stringify(m))).size === sess.history.length,
+  JSON.stringify(sess.history.map((m: any) => m.role)));
 const newLogs = rd(logDir).filter((f) => f.endsWith(".jsonl") && !before.has(f));
 check("run log: a new .jsonl was written", newLogs.length === 1, newLogs.join(","));
 if (newLogs.length) {

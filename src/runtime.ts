@@ -127,6 +127,23 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
   // (at most once per 3s), so a connection drop or crash mid-turn loses at
   // most the last tool step — not the whole turn. --continue/--resume then
   // picks up from the last completed step instead of the previous turn.
+  // Saved history must end on a complete exchange: an assistant message with
+  // unanswered tool_calls (or a partial tool-result run) would be rejected by
+  // providers on resume. Trim trailing incomplete tool-call sequences.
+  const safeHistory = (h: ChatMessage[]) => {
+    let end = h.length;
+    let i = end - 1;
+    if (i >= 0 && h[i].role === "tool") {
+      while (i >= 0 && h[i].role === "tool") i--;
+      const m = h[i];
+      const need = m?.role === "assistant" ? m.tool_calls?.length ?? 0 : 0;
+      if (m?.role !== "assistant" || end - 1 - i < need) end = i;
+    } else if (i >= 0 && h[i].role === "assistant" && h[i].tool_calls?.length) {
+      end = i;
+    }
+    return h.slice(0, end);
+  };
+
   let lastPersist = 0;
   const persist = (force = false) => {
     const now = Date.now();
@@ -138,7 +155,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
         provider: provider.def.id,
         model: provider.model,
         cwd: session.cwd,
-        history: session.history.slice(0, -1), // prompt already appended above; runAgent re-adds it
+        history: safeHistory(session.history),
       });
     } catch {} // persistence is best-effort mid-turn; the final save below reports failures
   };
@@ -153,7 +170,9 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     result = await runAgent(prompt, {
     provider,
     cwd: session.cwd,
-    history: session.history,
+    // session.history already ends with this prompt; runAgent appends it
+    // itself, so pass the history without it to avoid a duplicate user message.
+    history: session.history.slice(0, -1),
     systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd),
     toolDefs: allDefs,
     maxSteps: opts.maxSteps ?? 100,
@@ -219,7 +238,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     throw e;
   }
 
-  session.history.push(...result.messages);
+  // result.messages were already appended to session.history via onNewMessage.
   session.steps += result.steps;
 
   const turnCost = estimateCost(provider.def.id, provider.model, result.usage.input, result.usage.output, result.usage.cacheRead, result.usage.cacheWrite);
@@ -270,6 +289,6 @@ export async function fetchModelList(baseUrl: string): Promise<string[]> {
 export function ollamaApiRoot(): string {
   const cfgBase = readConfig().providers.ollama?.settings?.baseUrl;
   const defBase = getProvider("ollama")?.baseUrl ?? "http://localhost:11434/v1";
-  const raw = (process.env.BROS_DIR?.trim() || process.env.BROSAI_OLLAMA_URL?.trim() || process.env.OLLAMA_BASE_URL?.trim() || cfgBase || defBase).replace(/\/+$/, "");
+  const raw = (process.env.BROSAI_OLLAMA_URL?.trim() || process.env.OLLAMA_BASE_URL?.trim() || cfgBase || defBase).replace(/\/+$/, "");
   return raw.endsWith("/v1") ? raw.slice(0, -3) : raw;
 }
