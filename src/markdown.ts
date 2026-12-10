@@ -11,20 +11,19 @@ const A = {
 };
 
 function renderInline(line: string): string {
-  // protect inline code first
-  const codes: string[] = [];
-  let s = line.replace(/`([^`\n]+)`/g, (_m, c) => {
-    codes.push(c);
-    return `\x00${codes.length - 1}\x00`;
-  });
-  s = s
-    .replace(/\*\*([^*\n]+)\*\*/g, `${A.bold}$1${A.reset}`)
-    .replace(/__([^_\n]+)__/g, `${A.bold}$1${A.reset}`)
-    .replace(/(^|\W)\*([^*\n]+)\*/g, `$1${A.italic}$2${A.reset}`)
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, `$1 ${A.dim}($2)${A.reset}`)
-    .replace(/~~([^~\n]+)~~/g, `${A.dim}$1${A.reset}`);
-  s = s.replace(/\x00(\d+)\x00/g, (_m, i) => `${A.cyan}\`${codes[Number(i)]}\`${A.reset}`);
-  return s;
+  // Split out inline code first so the markdown rules can't touch its
+  // contents. (No NUL-byte placeholders: rendered text can end up in
+  // provider prompts, and some backends reject NUL bytes outright.)
+  const parts = line.split(/(`[^`\n]+`)/g);
+  return parts.map((part, i) => {
+    if (i % 2 === 1) return `${A.cyan}\`${part.slice(1, -1)}\`${A.reset}`;
+    return part
+      .replace(/\*\*([^*\n]+)\*\*/g, `${A.bold}$1${A.reset}`)
+      .replace(/__([^_\n]+)__/g, `${A.bold}$1${A.reset}`)
+      .replace(/(^|\W)\*([^*\n]+)\*/g, `$1${A.italic}$2${A.reset}`)
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, `$1 ${A.dim}($2)${A.reset}`)
+      .replace(/~~([^~\n]+)~~/g, `${A.dim}$1${A.reset}`);
+  }).join("");
 }
 
 function renderLine(line: string): string {
