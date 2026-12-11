@@ -3,7 +3,7 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
-## [Unreleased]
+## [v0.6.32] — 2026-12-11
 
 ### Security
 - Read-only auto-approval no longer approves commands whose arguments use quotes, globs, brace expansion or `~` (e.g. `cat ~/.bros*/c*`, `cat .e''nv`, `cat .en?`), which the shell could expand into secret paths. Process environment (`/proc/…`) and credential stores (`.git-credentials`, `.netrc`, `.npmrc`, `.pypirc`, `~/.config/gh`, `.docker`, `.kube`, `.gnupg`, `*.pem`, `*.key`) now always need approval.
