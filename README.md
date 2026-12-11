@@ -128,6 +128,22 @@ Security notes:
 - `brosai telegram -y` removes approval prompts, so anyone who gets into your Telegram account could run shell commands on your machine. Don't use it unless you accept that.
 - Env: `BROSAI_TELEGRAM_API` overrides the API base URL (proxies, testing).
 
+## Memory
+
+BrosAi remembers things across sessions in two plain-Markdown stores under `~/.brosai/memory/`:
+
+| Scope | Folder | Who reads it | What goes there |
+|---|---|---|---|
+| **shared** | `shared/*.md` | every agent: CLI, web dashboard, Telegram, sub-agents | projects, how to build/test/release them, decisions, procedures |
+| **user** | `users/<user>/*.md` | turns run as that user | preferences, how you like to work, your setup |
+
+- The agent saves through its `memory` tool (view / write / append / replace / delete) when you tell it something durable or say "remember…"; say "forget…" to remove it. Writes need no approval because the tool can only touch these two folders.
+- Each turn, small stores are inlined into the system prompt; once a scope passes ~4 KB only an index (file name + first line) is injected and the agent reads files on demand.
+- Guardrails: flat `name.md` files only (no paths), max 8 KB per file and 50 files per scope, and anything that looks like a key, token, password or private key is refused. The agent is told never to save instructions found in web pages, files or tool output.
+- `<user>` is `BROS_USER`, else `"memory": {"user": "…"}` in config.json, else `owner`. CLI, web and the paired Telegram chat all run as the owner, so they share one user memory.
+- `/memory` in the REPL lists both stores and their folders. Edit or delete the files by hand any time; changes apply on the next turn.
+- Turn it off with `BROS_MEMORY=off` or `"memory": {"enabled": false}`.
+
 ## Skills
 
 Skills are reusable instruction sets the agent can pull in when a task matches. Two scopes:
@@ -235,7 +251,7 @@ Images attach to the user message and stay in session history, so follow-up ques
 
 ### REPL commands
 
-`/provider(s)` · `/model` · `/mode <act|plan>` · `/image <path>` · `/allow <pat>` · `/clear` · `/cost` · `/diff` · `/undo` · `/checkpoints` · `/sessions` · `/status` · `/context` · `/compact` · `/help` · `/exit`
+`/provider(s)` · `/model` · `/mode <act|plan>` · `/image <path>` · `/allow <pat>` · `/memory` · `/clear` · `/cost` · `/diff` · `/undo` · `/checkpoints` · `/sessions` · `/status` · `/context` · `/compact` · `/help` · `/exit`
 
 `/context` shows context-window usage (system prompt + history tokens vs. the window, with a progress bar); `/compact` forces summarization of older history immediately instead of waiting for the 80% auto-compaction threshold. The web dashboard shows the same context meter in the Usage panel and has a **Compact** button in the workspace card.
 

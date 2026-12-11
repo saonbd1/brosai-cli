@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import type { AgentEvents } from "./agent.ts";
 import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
+import { loadMemoryPrompt, memorySummary, resolveUserId } from "./memory.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer } from "./mcp.ts";
 import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
@@ -164,7 +165,7 @@ ${C.bold("Flags:")}
 ${C.bold("Providers:")} ${PROVIDERS.map((p) => p.id).join(", ")}
 ${C.bold("Env vars:")} BROSAI_PROVIDER, BROSAI_MODEL, BROSAI_API_KEY, BROS_DIR, BROS_CONFIG_PATH, BROS_WEB_TOKEN, BROS_NO_BROWSER
 
-${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /allow  /sessions  /cost  /diff  /undo  /checkpoints  /clear  /help  /exit
+${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /allow  /memory  /sessions  /cost  /diff  /undo  /checkpoints  /clear  /help  /exit
 
 ${C.dim("Security defaults protect you — approvals, workspace sandbox, log redaction. You can loosen them (trusted mode, allow patterns, -y) if you understand the risks; that's your call, not a bug.")}`);
 }
@@ -699,7 +700,7 @@ async function runTurn(session: Session, prompt: string, opts: CliOpts, extraIma
   return reply;
 }
 
-const SLASH_COMMANDS = ["/provider", "/providers", "/model", "/mode", "/image", "/clear", "/cost", "/diff", "/undo", "/checkpoints", "/allow", "/sessions", "/status", "/context", "/compact", "/doctor", "/help", "/exit"];
+const SLASH_COMMANDS = ["/provider", "/providers", "/model", "/mode", "/image", "/clear", "/cost", "/diff", "/undo", "/checkpoints", "/allow", "/memory", "/sessions", "/status", "/context", "/compact", "/doctor", "/help", "/exit"];
 
 function makeCompleter(getProviderId: () => string) {
   return (line: string): [string[], string] => {
@@ -862,7 +863,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       reprompt(); continue;
     }
     if (input === "/context" || input === "/ctx") {
-      const sysTokens = estimateTokens([{ role: "system", content: (opts.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT) + loadContextFiles(opts.cwd) }]);
+      const sysTokens = estimateTokens([{ role: "system", content: (opts.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT) + loadContextFiles(opts.cwd) + loadMemoryPrompt(resolveUserId()) }]);
       const histTokens = estimateTokens(session.history);
       const total = sysTokens + histTokens;
       const pct = opts.contextWindow > 0 ? Math.min(999, Math.round((total / opts.contextWindow) * 100)) : 0;
@@ -933,6 +934,10 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
         if (!list.length) console.log(C.dim("no allowlisted patterns (usage: /allow add <pattern>, * wildcard)"));
         else for (const p of list) console.log(`  ${p}`);
       }
+      reprompt(); continue;
+    }
+    if (input === "/memory") {
+      console.log("\n" + memorySummary(resolveUserId()) + "\n" + C.dim("Edit or delete these .md files directly, or ask the agent to remember/forget something.") + "\n");
       reprompt(); continue;
     }
     if (input === "/diff") {
@@ -1215,7 +1220,7 @@ async function main(): Promise<void> {
         }),
         mcp: Object.entries(listMcpServers()).map(([name, s]) => ({ name, command: s.command, args: s.args, url: s.url, headers: s.headers })),
         context: (() => {
-          const systemTokens = estimateTokens([{ role: "system", content: (opts.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT) + loadContextFiles(opts.cwd) }]);
+          const systemTokens = estimateTokens([{ role: "system", content: (opts.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT) + loadContextFiles(opts.cwd) + loadMemoryPrompt(resolveUserId()) }]);
           const historyTokens = estimateTokens(session.history);
           return { tokens: systemTokens + historyTokens, systemTokens, historyTokens, window: opts.contextWindow, messages: session.history.length };
         })(),

@@ -5,6 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 
 ## [Unreleased]
 
+### Added
+- **Persistent memory**: a shared store (`~/.brosai/memory/shared/`) read by every agent — CLI, web, Telegram and sub-agents — plus a per-user store (`~/.brosai/memory/users/<user>/`, user = `BROS_USER` / config `memory.user` / `owner`). New `memory` tool (view/write/append/replace/delete) confined to those folders, secret-like content refused, 8 KB/file and 50 files/scope caps. Memory is injected into the system prompt each turn (inline when small, as an index when large). `/memory` REPL command; disable with `BROS_MEMORY=off` or `"memory": {"enabled": false}`.
+
 ### Fixed
 - Public chat (`brosai public`): clicking **Send** did nothing — the click event was passed to `send()` as the message text and threw (Enter still worked). The embedded page (`src/public.ts`) is regenerated, which also ships the pending greeting text change; a new test keeps `public.ts` in sync with `public.html`.
 
