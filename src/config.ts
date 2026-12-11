@@ -33,6 +33,8 @@ export interface BrosConfig {
   version: 1;
   lastUsedProvider?: string;
   providers: Record<string, { settings: ProviderSettings; updatedAt: string }>;
+  /** Persistent memory (src/memory.ts): disable injection, or set whose user memory this install uses. */
+  memory?: { enabled?: boolean; user?: string };
   allowedCommands?: string[];
   telegram?: { botToken?: string; chatId?: number; username?: string };
   usage?: { input: number; output: number; costUsd: number; updatedAt: string };

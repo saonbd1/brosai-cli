@@ -1,5 +1,6 @@
 import { runAgent, type AgentEvents } from "./agent.ts";
 import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
+import { loadMemoryPrompt, resolveUserId } from "./memory.ts";
 import { TOOLS, MCP_MANAGE_TOOLS, type TodoItem, type ToolDef, type ToolContext } from "./tools/index.ts";
 import { readConfig } from "./config.ts";
 import { getProvider, type ResolvedProvider } from "./secrets.ts";
@@ -68,6 +69,8 @@ export interface TurnOptions {
   ask?: (q: { question: string; options?: string[] }) => Promise<string | null>;
   events?: AgentEvents;
   onCompacted?: (before: number, after: number) => void;
+  /** Whose user memory this turn uses; defaults to BROS_USER / config memory.user / "owner". */
+  userId?: string;
 }
 
 export async function runRuntimeTurn(session: SessionState, prompt: string, opts: TurnOptions): Promise<string> {
@@ -81,6 +84,9 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     await createCheckpoint(session.cwd, prompt);
   }
   const side = sideProvider(provider);
+  const userId = resolveUserId(opts.userId);
+  // Read once per turn: edits made during the turn (by the agent or by hand) apply next turn.
+  const memoryPrompt = loadMemoryPrompt(userId);
   // Extended run log: ~/.brosai/logs/<session>.log.jsonl — prompt, statuses,
   // every tool call + result, approvals, usage, final reply.
   const log = createRunLogger({
@@ -173,7 +179,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     // session.history already ends with this prompt; runAgent appends it
     // itself, so pass the history without it to avoid a duplicate user message.
     history: session.history.slice(0, -1),
-    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd),
+    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd) + memoryPrompt,
     toolDefs: allDefs,
     maxSteps: opts.maxSteps ?? 100,
     contextWindow,
@@ -188,17 +194,18 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
       ask,
       todos: session.todos,
       mcp: session.mcpCtl,
+      userId,
       subagent: async (sp: string, readOnly: boolean) => {
         const childDefs = readOnly
           ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
           : TOOLS.filter((d) => d.name !== "spawn_agent");
         const childOpts = {
           cwd: session.cwd,
-          systemPrompt: readOnly ? SUBAGENT_EXPLORE_PROMPT : SUBAGENT_ACT_PROMPT,
+          systemPrompt: (readOnly ? SUBAGENT_EXPLORE_PROMPT : SUBAGENT_ACT_PROMPT) + memoryPrompt,
           toolDefs: childDefs,
           maxSteps: 25,
           signal: opts.signal,
-          ctx: { approve: opts.approve, todos: session.todos },
+          ctx: { approve: opts.approve, todos: session.todos, userId },
         };
         // Side work runs on the fast model when configured; if that provider
         // call fails outright, retry once on the main model.
