@@ -137,7 +137,7 @@
       <span class="feat">free forever</span>
     </div>
   </div>
-  <div class="msg bot greeting">Hey! I'm BrosAI,developed by Saon Islam — ask me anything. This public demo is chat-only (no tools, no file access), and your conversation is private and never stored.</div>
+  <div class="msg bot greeting">Hey! I'm BrosAI, developed by Saon Islam — ask me anything. This public demo is chat-only (no tools, no file access), and your conversation is private and never stored.</div>
 </main>
 
 <footer id="composerWrap">
@@ -336,12 +336,13 @@ $('logoutBtn').onclick = async () => {
   $('loginBtn').classList.remove('hidden');
 };
 
-$('send').onclick = send;
+// Wrap: onclick passes the MouseEvent, which send() would treat as the message text.
+$('send').onclick = () => send();
 $('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
 $('input').addEventListener('input', () => { $('input').style.height = 'auto'; $('input').style.height = Math.min(160, $('input').scrollHeight) + 'px'; });
 
 async function send(forced) {
-  const text = (forced ?? $('input').value).trim();
+  const text = String(typeof forced === 'string' ? forced : $('input').value).trim();
   if (!text || busy) return;
   if (!loggedIn) {
     sessionStorage.setItem('pb_pending', text);

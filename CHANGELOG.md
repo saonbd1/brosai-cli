@@ -3,6 +3,11 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [Unreleased]
+
+### Fixed
+- Public chat (`brosai public`): clicking **Send** did nothing — the click event was passed to `send()` as the message text and threw (Enter still worked). The embedded page (`src/public.ts`) is regenerated, which also ships the pending greeting text change; a new test keeps `public.ts` in sync with `public.html`.
+
 ## [v0.6.32] — 2026-12-11
 
 ### Security
