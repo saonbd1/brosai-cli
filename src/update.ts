@@ -3,7 +3,7 @@ import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { readConfig, writeConfig } from "./config.ts";
 
-export const VERSION = "v0.6.31";
+export const VERSION = "0.6.31";
 const REPO = "saonbd1/brosai-cli";
 const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
@@ -18,8 +18,8 @@ async function fetchLatestTag(): Promise<string | null> {
       signal: AbortSignal.timeout(8_000),
     });
     const loc = res.headers.get("location") ?? "";
-    const m = /\/releases\/tag\/(v?[\d.]+[\w.-]*)/.exec(loc);
-    if (m) return m[1].replace(/^v/, "");
+    const m = /\/releases\/tag\/(v*[\d.]+[\w.-]*)/.exec(loc);
+    if (m) return m[1].replace(/^v+/, "");
   } catch {}
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
@@ -28,12 +28,15 @@ async function fetchLatestTag(): Promise<string | null> {
     });
     if (!res.ok) return null;
     const d = (await res.json()) as LatestRelease;
-    return d.tag_name?.replace(/^v/, "") ?? null;
+    return d.tag_name?.replace(/^v+/, "") ?? null;
   } catch { return null; }
 }
 
 function cmpVer(a: string, b: string): number {
-  const pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+  // Tolerate a leading "v" (or "vv" from a mistyped release) on either side —
+  // otherwise "v0" parses as NaN and the major version is silently ignored.
+  const parse = (v: string) => v.trim().replace(/^v+/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pa = parse(a), pb = parse(b);
   for (let i = 0; i < 3; i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
   return 0;
 }

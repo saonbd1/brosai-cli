@@ -54,9 +54,15 @@ export function isReadOnlyCommand(cmd: string): boolean {
   if (/[;&|`$<>\\\n]/.test(c) || c.includes("$(")) return false;
   const tokens = c.split(/\s+/);
   const bin = tokens[0].replace(/^.*\//, "");
+  // Quotes, globs, brace expansion and ~ let the shell turn an innocent-looking
+  // string into a secret path the name check below never sees
+  // (`cat .e''nv`, `cat .en?`, `cat ~/.bros*/c*`, `cat .{env,x}`). Not read-only.
+  if (tokens.slice(1).some((t) => /['"*?[\]{}~]/.test(t))) return false;
   if ((bin === "rg" || bin === "grep") && tokens.some((t) => t.startsWith("--pre"))) return false;
-  // reading the agent's own config would leak provider API keys to the model
-  if (/\.brosai|config\.json|\.env|\.ssh|\.aws|id_rsa/i.test(c)) return false;
+  // `tail -f` never exits and would hang the turn
+  if (bin === "tail" && tokens.some((t) => /^-[a-zA-Z]*[fF]/.test(t) || t.startsWith("--follow"))) return false;
+  // reading the agent's own config, process env, or credential stores would leak keys/tokens to the model
+  if (/\.brosai|config\.json|\.env|\.ssh|\.aws|id_rsa|id_ed25519|\/proc\/|\.git-credentials|\.netrc|\.npmrc|\.pypirc|\.config\/gh|\.docker|\.kube|\.gnupg|\.pem\b|\.key\b/i.test(c)) return false;
   if (SAFE_BINARIES.has(bin)) return true;
   if (bin === "git") {
     const args = tokens.slice(1).filter((t) => !t.startsWith("-"));
