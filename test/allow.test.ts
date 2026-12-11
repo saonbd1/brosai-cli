@@ -55,6 +55,18 @@ const checks: [string, boolean][] = [
   ["block ro: empty command", !isReadOnlyCommand("")],
   ["block ro: unknown binary", !isReadOnlyCommand("curl example.com")],
   ["block ro: subshell", !isReadOnlyCommand("$(echo ls)")],
+  ["block ro: glob into agent config", !isReadOnlyCommand("cat ~/.bros*/c*")],
+  ["block ro: quote-split .env", !isReadOnlyCommand("cat .e''nv")],
+  ["block ro: ? glob .env", !isReadOnlyCommand("cat .en?")],
+  ["block ro: brace expansion .env", !isReadOnlyCommand("cat .{env,x}")],
+  ["block ro: process environment", !isReadOnlyCommand("cat /proc/self/environ")],
+  ["block ro: gh token", !isReadOnlyCommand("cat /root/.config/gh/hosts.yml")],
+  ["block ro: git credentials", !isReadOnlyCommand("cat .git-credentials")],
+  ["block ro: netrc", !isReadOnlyCommand("cat .netrc")],
+  ["block ro: tail -f hangs", !isReadOnlyCommand("tail -f app.log")],
+  ["block ro: tail --follow hangs", !isReadOnlyCommand("tail --follow=name app.log")],
+  ["ro: tail -n still allowed", isReadOnlyCommand("tail -n 20 app.log")],
+  ["ro: grep with plain pattern still allowed", isReadOnlyCommand("grep -rn TODO src")],
 ];
 
 let fail = 0;

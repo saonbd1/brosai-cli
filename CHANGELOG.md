@@ -3,6 +3,16 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [Unreleased]
+
+### Security
+- Read-only auto-approval no longer approves commands whose arguments use quotes, globs, brace expansion or `~` (e.g. `cat ~/.bros*/c*`, `cat .e''nv`, `cat .en?`), which the shell could expand into secret paths. Process environment (`/proc/…`) and credential stores (`.git-credentials`, `.netrc`, `.npmrc`, `.pypirc`, `~/.config/gh`, `.docker`, `.kube`, `.gnupg`, `*.pem`, `*.key`) now always need approval.
+
+### Fixed
+- `tail -f` / `--follow` is no longer auto-approved (it never exits and hung the turn).
+- Release tagging: `release.sh` accepts `0.6.32` or `v0.6.32` and always tags exactly one `v` (v0.6.31 was published as `vv0.6.31`); `VERSION` no longer carries a `v` prefix; update checks tolerate `v`/`vv` tags instead of silently ignoring the major version. The source zip is now built after the version-bump commit, so it carries the new version.
+- `fixes.test.ts` updated for the v0.6.30 "turns survive disconnects" behaviour: a dropped client keeps the approval pending; `POST /api/stop` denies it.
+
 ## [v0.6.31] — 2026-12-10
 
 ### Added

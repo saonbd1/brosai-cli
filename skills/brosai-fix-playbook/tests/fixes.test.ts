@@ -66,15 +66,22 @@ const after = post("/api/message", { text: "four", stream: true }).then((r) => r
 ok("server accepts work again after the turn ends", /done four/.test(await after));
 const sess2 = await post("/api/session", { action: "new" }); ok("session reset allowed when idle", sess2.status === 200);
 
-// cancel while waiting for an approval: must not hang the turn or leave a dead approval
+// Since v0.6.30 a dropped SSE connection must NOT abort the turn (turns survive
+// disconnects); only an explicit POST /api/stop does.
+// 1) client disconnect while waiting for an approval: approval stays pending
 const ac = new AbortController();
-const waiting = post("/api/message", { text: "approval", stream: true }, ac.signal).then((r) => r.text()).catch(() => "aborted");
+const dropped = post("/api/message", { text: "approval", stream: true }, ac.signal).then((r) => r.text()).catch(() => "aborted");
 await sleep(300);
 ok("approval is pending", approvals.length === 1, String(approvals.length));
-ac.abort(); await waiting; await sleep(300);
-ok("client cancel denies the pending approval (queue empty)", approvals.length === 0);
+ac.abort(); await dropped; await sleep(300);
+ok("client disconnect keeps the turn and its approval alive", approvals.length === 1, String(approvals.length));
+// 2) Stop button: denies the pending approval and ends the turn
+const stopRes = await post("/api/stop", {});
+ok("POST /api/stop accepted", stopRes.status === 200);
+await sleep(300);
+ok("stop denies the pending approval (queue empty)", approvals.length === 0, String(approvals.length));
 const recover = post("/api/message", { text: "five", stream: true }).then((r) => r.text()); await sleep(150); release();
-ok("server not stuck busy after cancelled approval", /done five/.test(await recover));
+ok("server not stuck busy after stopped approval", /done five/.test(await recover));
 bridge.close();
 
 /* ---------- guessContextWindow ---------- */
