@@ -15,6 +15,8 @@ export interface McpServerConfig {
    *  Servers with hundreds of tools can cost ~90K tokens of schemas per request —
    *  list only the ones you need. Empty/absent = all tools. */
   tools?: string[];
+  /** Keep the config but don't connect — no process, no tool schemas in prompts. */
+  disabled?: boolean;
 }
 
 interface JsonRpcRequest {
@@ -330,10 +332,14 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
   const failMsg = (name: string, e: unknown, c?: { stderr: string }) =>
     `MCP server "${name}" failed to start: ${e instanceof Error ? e.message : String(e)}${c?.stderr ? ` — stderr: ${c.stderr.slice(-300)}` : ""}`;
 
+  // Disabled servers stay in config but never connect — treated as absent here.
+  const enabledOnly = (cfg: Record<string, McpServerConfig>) =>
+    Object.fromEntries(Object.entries(cfg).filter(([, c]) => !c.disabled)) as Record<string, McpServerConfig>;
+
   // Parallel connect: startup takes about as long as the slowest server, and one
   // failure doesn't block the rest. allSettled preserves config order.
   const boot = async () => {
-    const cfg = readConfig().mcpServers ?? {};
+    const cfg = enabledOnly(readConfig().mcpServers ?? {});
     lastCfg = cfg;
     const names = Object.keys(cfg);
     const results = await Promise.allSettled(names.map((n) => connectOne(n, cfg[n])));
@@ -361,7 +367,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
     get servers() { return [...clients.keys()]; },
     close() { for (const c of clients.values()) c.close(); clients.clear(); defsByServer.clear(); },
     async sync() {
-      const cfg = readConfig().mcpServers ?? {};
+      const cfg = enabledOnly(readConfig().mcpServers ?? {});
       const added: string[] = [], removed: string[] = [];
       const same = (a?: McpServerConfig, b?: McpServerConfig) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
       // Drop removed or reconfigured servers — only those connections change.
@@ -412,4 +418,12 @@ export function removeMcpServer(name: string): void {
     delete c.mcpServers[name];
     writeConfig(c);
   }
+}
+
+export function setMcpServerDisabled(name: string, disabled: boolean): void {
+  const c = readConfig();
+  const s = c.mcpServers?.[name];
+  if (!s) throw new Error(`no MCP server named "${name}"`);
+  if (disabled) s.disabled = true; else delete s.disabled;
+  writeConfig(c);
 }

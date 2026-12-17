@@ -35,6 +35,7 @@ export interface McpServerInfo {
   args?: string[];
   url?: string;
   headers?: Record<string, string>;
+  disabled?: boolean;
 }
 
 export interface WebState {
@@ -66,6 +67,7 @@ export interface WebControl {
   listProviderModels?(baseUrl: string, apiKey?: string): Promise<{ models: string[]; error?: string }>;
   addMcp(input: McpAddInput): Promise<{ ok: boolean; error?: string }>;
   removeMcp(name: string): Promise<{ ok: boolean; error?: string }>;
+  toggleMcp?(name: string): Promise<{ ok: boolean; error?: string }>;
   getDiff?(): Promise<{ diff?: string; error?: string }>;
   undo?(): Promise<{ message?: string; error?: string }>;
   listSessions?(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number; title?: string }[];
@@ -345,6 +347,11 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const { name } = await readBody();
         if (!name) return json(400, { error: "name required" });
         return json(200, await ctl.removeMcp(String(name)));
+      }
+      if (req.method === "POST" && url.pathname === "/api/mcp/toggle" && ctl?.toggleMcp) {
+        const { name } = await readBody();
+        if (!name) return json(400, { error: "name required" });
+        return json(200, await ctl.toggleMcp(String(name)));
       }
       if (req.method === "POST" && url.pathname === "/api/compact" && ctl?.compact) {
         return json(200, await ctl.compact());

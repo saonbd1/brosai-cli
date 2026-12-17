@@ -31,7 +31,7 @@ export interface ToolContext {
   subagent?: (prompt: string, readOnly: boolean) => Promise<string>;
   /** MCP server management with hot-reload. Present in act mode on hosts that support it. */
   mcp?: {
-    list(): { name: string; transport: string; tools: number; activated: boolean }[];
+    list(): { name: string; transport: string; disabled?: boolean; tools: number; activated: boolean }[];
     add(name: string, cfg: { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }): Promise<{ ok: boolean; error?: string; tools?: number }>;
     remove(name: string): Promise<{ ok: boolean; error?: string }>;
     /** Expose a lazy server's tool defs for the rest of the session. */
@@ -905,7 +905,7 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
       return {
         ok: true,
         output: list.length
-          ? list.map((s) => `${s.name} (${s.transport}, ${s.tools} tools${s.activated ? "" : ", not activated — use mcp_activate"})`).join("\n")
+          ? list.map((s) => `${s.name} (${s.transport}, ${s.tools} tools${s.disabled ? ", disabled" : s.activated ? "" : ", not activated — use mcp_activate"})`).join("\n")
           : "No MCP servers configured",
       };
     },

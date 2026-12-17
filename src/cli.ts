@@ -7,7 +7,7 @@ import type { AgentEvents } from "./agent.ts";
 import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
 import { loadMemoryPrompt, memorySummary, resolveUserId } from "./memory.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
-import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer } from "./mcp.ts";
+import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer, setMcpServerDisabled } from "./mcp.ts";
 import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
 import { ConfigCorruptError, readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage, securityMode } from "./config.ts";
 import { formatCost } from "./pricing.ts";
@@ -487,6 +487,7 @@ async function telegramCmd(args: string[]): Promise<void> {
     list: () => Object.entries(listMcpServers()).map(([name, s]) => ({
       name,
       transport: s.url ? "http" : "stdio",
+      disabled: !!s.disabled,
       tools: (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length,
       activated: (session.mcpActivated?.has(name) ?? false) || (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length <= MCP_LAZY_MIN_TOOLS,
     })),
@@ -1144,6 +1145,7 @@ async function main(): Promise<void> {
     list: () => Object.entries(listMcpServers()).map(([name, s]) => ({
       name,
       transport: s.url ? "http" : "stdio",
+      disabled: !!s.disabled,
       tools: (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length,
       activated: (session.mcpActivated?.has(name) ?? false) || (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length <= MCP_LAZY_MIN_TOOLS,
     })),
@@ -1218,7 +1220,7 @@ async function main(): Promise<void> {
           const s = readConfig().providers[d.id]?.settings;
           return { id: d.id, name: s?.name ?? d.name, model: s?.model ?? d.models[0], active: d.id === provider.def.id };
         }),
-        mcp: Object.entries(listMcpServers()).map(([name, s]) => ({ name, command: s.command, args: s.args, url: s.url, headers: s.headers })),
+        mcp: Object.entries(listMcpServers()).map(([name, s]) => ({ name, command: s.command, args: s.args, url: s.url, headers: s.headers, disabled: !!s.disabled })),
         context: (() => {
           const systemTokens = estimateTokens([{ role: "system", content: (opts.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT) + loadContextFiles(opts.cwd) + loadMemoryPrompt(resolveUserId()) }]);
           const historyTokens = estimateTokens(session.history);
@@ -1282,6 +1284,17 @@ async function main(): Promise<void> {
         try {
           if (!listMcpServers()[String(name)]) return { ok: false, error: `no MCP server named "${name}"` };
           removeMcpServer(String(name));
+          await reconnectMcp();
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        }
+      },
+      toggleMcp: async (name: string) => {
+        try {
+          const cur = listMcpServers()[String(name)];
+          if (!cur) return { ok: false, error: `no MCP server named "${name}"` };
+          setMcpServerDisabled(String(name), !cur.disabled);
           await reconnectMcp();
           return { ok: true };
         } catch (e) {
