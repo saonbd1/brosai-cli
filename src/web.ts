@@ -130,6 +130,11 @@ export function startWebServer(opts: {
   // the turn — only an explicit /api/stop does. Progress is persisted
   // incrementally, so a reconnecting client sees the finished work.
   let activeTurn: AbortController | null = null;
+  // Turn re-attach: persistent /api/turn/stream watchers receive every frame of
+  // the current turn; turnBuffer replays missed frames to clients that attach
+  // mid-turn (e.g. after a browser refresh).
+  const watchSinks = new Set<ServerResponse>();
+  let turnBuffer: string[] = [];
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -365,6 +370,20 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const { index } = await readBody();
         return json(200, ctl.toggleTodo(Number(index)));
       }
+      if (req.method === "GET" && url.pathname === "/api/turn/stream") {
+        // Persistent turn watcher: replays the in-flight turn's buffered frames,
+        // then receives every subsequent turn's frames live. Survives refreshes.
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+        });
+        res.on("close", () => watchSinks.delete(res));
+        if (activeTurn) for (const f of turnBuffer) { try { res.write(f); } catch { return; } }
+        watchSinks.add(res);
+        return;
+      }
       if (req.method === "POST" && url.pathname === "/api/stop") {
         activeTurn?.abort();
         return json(200, { ok: true });
@@ -403,10 +422,18 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
             connection: "keep-alive",
             "x-accel-buffering": "no",
           });
+          // Frames are buffered (for mid-turn reattach) and fanned out to the
+          // POST sender plus every /api/turn/stream watcher.
+          turnBuffer = [];
+          const histStart = (() => { try { return (ctl?.getHistory?.() ?? []).length + 1; } catch { return undefined; } })();
           const emit: WebEmit = (type, data) => {
-            try { res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
+            const frame = `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
+            turnBuffer.push(frame);
+            if (turnBuffer.length > 4000) turnBuffer.splice(0, turnBuffer.length - 4000);
+            for (const s of watchSinks) { try { s.write(frame); } catch { watchSinks.delete(s); } }
+            try { res.write(frame); } catch {}
           };
-          emit("start", { ts: Date.now() });
+          emit("start", { ts: Date.now(), ...(histStart != null ? { historyStart: histStart } : {}) });
           // SSE comment heartbeat: keeps bytes flowing during long model prefills so
           // reverse proxies (e.g. Cloudflare's ~100s read timeout) don't kill the stream.
           const hb = setInterval(() => { try { res.write(": hb\n\n"); } catch {} }, 20_000);
@@ -420,6 +447,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
             busy = false;
             if (activeTurn === ac) activeTurn = null;
             clearInterval(hb);
+            turnBuffer = []; // turn over — late attachers see idle, not a replay
           }
           res.end();
           return;

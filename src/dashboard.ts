@@ -604,7 +604,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       if($('sessionTitle').dataset.fixed!=='1'){const t=$('sessionTitle');t.dataset.fixed='1';setTitle(text.slice(0,64).replace(/\\s+/g,' '))}
       const u=document.createElement('div');u.className='message user';u.innerHTML=\`<div class="bubble">\${esc(text)}</div>\`;messages.appendChild(u);
       const ai=addAssistantText();activity.unshift({name:'Turn',detail:text.slice(0,100),time:Date.now()});renderRail();
-      curAbort=new AbortController();$('stop').classList.remove('hidden');$('send').disabled=true;
+      curAbort=new AbortController();localTurn=true;$('stop').classList.remove('hidden');$('send').disabled=true;
       let reply='';
       try{
         const r=await fetch('/api/message',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text,stream:true}),signal:curAbort.signal});
@@ -623,9 +623,46 @@ export const DASHBOARD_HTML = `<!doctype html>
           }
         }
       }catch(e){if(!curAbort?.signal.aborted){ai.classList.remove('streaming');addError(e.message)}}
-      finally{ai.classList.remove('streaming');if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(stopped)</span>';curAbort=null;$('stop').classList.add('hidden');$('send').disabled=false;pendingImages=0;$('imgChips').innerHTML='';scroll();pollApprovals();getState()}
+      finally{ai.classList.remove('streaming');if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(stopped)</span>';curAbort=null;localTurn=false;$('stop').classList.add('hidden');$('send').disabled=false;pendingImages=0;$('imgChips').innerHTML='';scroll();pollApprovals();getState()}
     }
     $('send').onclick=send;$('stop').onclick=()=>{curAbort?.abort();fetch('/api/stop',{method:'POST'}).catch(()=>{});$('stop').classList.add('hidden')};
+    /* turn watcher: /api/turn/stream replays + tails every server-side turn, so a
+       refresh mid-task just reconnects. Ignored while a local send() streams. */
+    let localTurn=false,esAi=null,esReply='';
+    function esFrame(ev,d){
+      if(localTurn)return;
+      if(ev==='start'){
+        esReply='';esAi=addAssistantText();$('stop').classList.remove('hidden');
+        const wrap=esAi.closest('.message');
+        api('/api/history').then(r=>{
+          const list=r.history||[];
+          const cut=(typeof d.historyStart==='number')?Math.min(d.historyStart,list.length):list.length;
+          showEmpty();renderHistory(list.slice(0,cut));
+          if(wrap&&esAi&&wrap.contains(esAi)&&!messages.contains(wrap))messages.appendChild(wrap);
+          scroll();
+        }).catch(()=>{});
+        return;
+      }
+      if(!esAi)return;
+      if(ev==='text'){esReply+=d.delta||'';esAi.textContent=esReply;scroll()}
+      else if(ev==='tool_start'){const card=toolCard(d.name,d.args);esAi.parentElement.insertBefore(card,esAi);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
+      else if(ev==='tool_end'){const cards=[...esAi.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
+      else if(ev==='status'){const th=esAi.querySelector('.thinking');if(th)th.innerHTML='<span class="td"></span><span class="td"></span><span class="td"></span><span style="margin-left:6px">'+esc(d.text||'')+'</span>'}
+      else if(ev==='todos'){todos=(d.todos||[]).map(t=>({text:t.content||t.text,done:t.status==='completed'||t.done,active:t.status==='in_progress'}));renderRail()}
+      else if(ev==='usage'){usage.input+=d.input||0;usage.output+=d.output||0;fmtUsage()}
+      else if(ev==='error'){esAi.classList.remove('streaming');esAi.style.color='var(--red)';esAi.textContent=\`Error: \${d.error||'unknown error'}\`}
+      else if(ev==='done'){
+        esAi.classList.remove('streaming');
+        if(d.usage){usage.input=d.usage.input||usage.input;usage.output=d.usage.output||usage.output;usage.cost=d.usage.cost||0;fmtUsage()}
+        esAi.innerHTML=md(esReply||(d.reply)||'(empty)')+(d.aborted?'<div class="muted" style="font-size:11px;margin-top:4px">■ stopped</div>':'');
+        esAi=null;esReply='';$('stop').classList.add('hidden');
+        api('/api/history').then(r=>{showEmpty();renderHistory(r.history||[])}).catch(()=>{});getState();
+      }
+    }
+    try{
+      const es=new EventSource('/api/turn/stream');
+      for(const t of['start','text','tool_start','tool_end','status','todos','usage','error','done'])es.addEventListener(t,e=>{try{esFrame(t,JSON.parse(e.data))}catch{}});
+    }catch{}
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}if(e.key==='Escape')curAbort?.abort()};
     input.oninput=()=>{input.style.height='24px';input.style.height=Math.min(input.scrollHeight,160)+'px'};
     messages.addEventListener('click',e=>{const b=e.target.closest('.prompt');if(!b)return;input.value=b.dataset.prompt;send()});
