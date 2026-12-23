@@ -33,8 +33,9 @@ export interface BrosConfig {
   version: 1;
   lastUsedProvider?: string;
   providers: Record<string, { settings: ProviderSettings; updatedAt: string }>;
-  /** Persistent memory (src/memory.ts): disable injection, or set whose user memory this install uses. */
-  memory?: { enabled?: boolean; user?: string };
+  /** Persistent memory (src/memory.ts): disable injection, set whose user memory this install uses,
+   *  or gitRemote to sync the memory folder across machines. */
+  memory?: { enabled?: boolean; user?: string; gitRemote?: string };
   allowedCommands?: string[];
   telegram?: { botToken?: string; chatId?: number; username?: string };
   usage?: { input: number; output: number; costUsd: number; updatedAt: string };

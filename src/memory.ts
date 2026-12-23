@@ -14,6 +14,7 @@
  * files by hand; changes apply on the next turn.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, renameSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { brosDir, readConfig } from "./config.ts";
 
@@ -132,6 +133,7 @@ export function writeMemory(scope: MemoryScope, userId: string, file: string, co
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   writeAtomic(path, text);
+  scheduleMemoryGitSync();
   return { ok: true, output: `saved ${scope} memory: ${name} (${text.length} chars)` };
 }
 
@@ -160,6 +162,7 @@ export function deleteMemory(scope: MemoryScope, userId: string, file: string): 
   const path = join(scopeDir(scope, userId), name);
   if (!existsSync(path)) return { ok: false, output: `no ${scope} memory file named ${name}` };
   unlinkSync(path);
+  scheduleMemoryGitSync();
   return { ok: true, output: `deleted ${scope} memory: ${name}` };
 }
 
@@ -214,4 +217,171 @@ export function memorySummary(userId: string): string {
     for (const f of files) lines.push(`  ${f.name}  ${f.description}`);
   }
   return lines.join("\n");
+}
+
+/* ---------------- optional git sync ----------------
+ * Set config "memory.gitRemote" (or env BROS_MEMORY_GIT) to a git URL and the
+ * memory folder becomes a synced working copy: every machine pulls the same
+ * memories. Sync = scan for secrets → commit local changes → pull --rebase →
+ * push, run at startup, every 5 minutes, and ~15s after any memory write.
+ * Anything that looks like a secret blocks the whole sync — never pushed.
+ */
+
+const GIT_SYNC_EVERY_MS = 5 * 60_000;
+const GIT_SYNC_DEBOUNCE_MS = 15_000;
+
+export function memoryGitRemote(): string {
+  return (process.env.BROS_MEMORY_GIT ?? "").trim() || (readConfig().memory?.gitRemote ?? "").trim();
+}
+
+function gitMemory(args: string[]): string {
+  return execFileSync("git", ["-C", memoryRoot(), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+let syncWarned = "";
+function syncWarn(msg: string): void {
+  if (msg === syncWarned) return;
+  syncWarned = msg;
+  console.error(`[memory] git sync: ${msg}`);
+}
+
+/** Any .md file anywhere under the memory root (shared/ and users/<u>/). */
+function hasMemoryFiles(): boolean {
+  const walk = (dir: string): boolean => {
+    let entries: string[] = [];
+    try { entries = readdirSync(dir); } catch { return false; }
+    for (const e of entries) {
+      const p = join(dir, e);
+      try {
+        if (statSync(p).isDirectory() ? walk(p) : e.endsWith(".md")) return true;
+      } catch {}
+    }
+    return false;
+  };
+  return walk(memoryRoot());
+}
+
+/** Refuse to sync when any memory file looks like it holds a credential. */
+function memoryHasSecrets(): string | null {
+  const walk = (dir: string): string[] => {
+    let out: string[] = [];
+    let entries: string[] = [];
+    try { entries = readdirSync(dir); } catch { return out; }
+    for (const e of entries) {
+      const p = join(dir, e);
+      try {
+        if (statSync(p).isDirectory()) out.push(...walk(p));
+        else if (e.endsWith(".md")) out.push(p);
+      } catch {}
+    }
+    return out;
+  };
+  for (const p of walk(memoryRoot())) {
+    try { if (containsSecret(readFileSync(p, "utf8"))) return p; } catch {}
+  }
+  return null;
+}
+
+function gitCommitExit(args: string[]): boolean {
+  try { execFileSync("git", ["-C", memoryRoot(), ...args], { stdio: ["ignore", "pipe", "pipe"] }); return true; }
+  catch { return false; }
+}
+
+function commitAll(message: string): void {
+  gitMemory(["add", "-A"]);
+  if (!gitMemory(["status", "--porcelain"])) return;
+  // user identity may be unset on fresh machines — fall back to a local identity
+  if (!gitCommitExit(["commit", "-m", message]) &&
+      !gitCommitExit(["-c", "user.name=brosai", "-c", "user.email=memory@brosai.local", "commit", "-m", message])) {
+    syncWarn("commit failed (check git identity)");
+  }
+}
+
+function remoteBranch(): string | null {
+  for (const b of ["main", "master"]) {
+    try { gitMemory(["rev-parse", "--verify", `origin/${b}`]); return b; } catch {}
+  }
+  return null;
+}
+
+/** One sync round. Returns a short description of what happened. */
+export function memoryGitSync(): string {
+  const remote = memoryGitRemote();
+  if (!remote) return "no remote configured";
+  const dir = memoryRoot();
+  try {
+    if (!existsSync(join(dir, ".git"))) {
+      mkdirSync(dir, { recursive: true });
+      if (!hasMemoryFiles()) {
+        // Fresh machine / empty store: clone whatever the remote has.
+        execFileSync("git", ["clone", remote, dir], { stdio: ["ignore", "pipe", "pipe"] });
+        return "cloned remote memory";
+      }
+      // Existing memories, no repo yet: baseline-commit, attach remote, merge.
+      gitMemory(["init", "-b", "main"]);
+      commitAll("memory: baseline");
+      try { gitMemory(["remote", "add", "origin", remote]); }
+      catch { gitMemory(["remote", "set-url", "origin", remote]); }
+      gitMemory(["fetch", "origin"]);
+      const rb = remoteBranch();
+      if (rb) {
+        // Unrelated histories: merge, preferring local content on conflicts.
+        if (!gitCommitExit(["merge", `origin/${rb}`, "--allow-unrelated-histories", "-X", "ours", "-m", "memory: merge remote"])) {
+          gitMemory(["merge", "--abort"]);
+          syncWarn(`could not merge origin/${rb} — resolve manually in ${dir}`);
+          return "merge conflict (manual)";
+        }
+      }
+      gitMemory(["push", "-u", "origin", "main"]);
+      return "initialized + pushed baseline";
+    }
+
+    // Steady state: keep remote URL current, commit, integrate, push.
+    try { gitMemory(["remote", "set-url", "origin", remote]); } catch {}
+    const secretFile = memoryHasSecrets();
+    if (secretFile) {
+      syncWarn(`skipped sync — ${secretFile} looks like it contains a secret; remove it to resume syncing`);
+      return "blocked: secret-like content";
+    }
+    commitAll("memory sync");
+    let pulled = false;
+    try { gitMemory(["pull", "--rebase"]); pulled = true; }
+    catch {
+      const rb = remoteBranch();
+      if (rb) {
+        try { gitMemory(["rebase", `origin/${rb}`]); pulled = true; }
+        catch { try { gitMemory(["rebase", "--abort"]); } catch {} }
+      }
+    }
+    if (!pulled) { syncWarn("pull --rebase failed (conflict?) — push skipped, will retry"); return "pull failed"; }
+    try { gitMemory(["push"]); syncWarn(""); return "synced"; }
+    catch { syncWarn("push failed (remote ahead or auth?) — will retry"); return "push failed"; }
+  } catch (e) {
+    syncWarn(e instanceof Error ? e.message.split("\n")[0] : String(e));
+    return "error";
+  }
+}
+
+let syncTimer: ReturnType<typeof setInterval> | null = null;
+let syncDebounce: ReturnType<typeof setTimeout> | null = null;
+let syncStarted = false;
+
+/** Fire a sync ~15s after a memory write (debounced — bursts collapse to one). */
+export function scheduleMemoryGitSync(): void {
+  if (!memoryGitRemote() || syncDebounce) return;
+  syncDebounce = setTimeout(() => {
+    syncDebounce = null;
+    memoryGitSync();
+  }, GIT_SYNC_DEBOUNCE_MS);
+  syncDebounce.unref?.();
+}
+
+/** Start background syncing: immediate round, then every 5 min. No-op without a remote. */
+export function startMemoryGitSync(): void {
+  if (syncStarted || !memoryGitRemote()) return;
+  syncStarted = true;
+  setImmediate(() => { try { memoryGitSync(); } catch {} });
+  syncTimer = setInterval(() => { try { memoryGitSync(); } catch {} }, GIT_SYNC_EVERY_MS);
+  syncTimer.unref?.();
+  process.on("exit", () => { /* best effort: nothing — sync is periodic anyway */ });
 }

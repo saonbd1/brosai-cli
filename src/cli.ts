@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import type { AgentEvents } from "./agent.ts";
 import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
-import { loadMemoryPrompt, memorySummary, resolveUserId } from "./memory.ts";
+import { loadMemoryPrompt, memorySummary, resolveUserId, startMemoryGitSync } from "./memory.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer, setMcpServerDisabled } from "./mcp.ts";
 import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
@@ -472,6 +472,7 @@ async function telegramCmd(args: string[]): Promise<void> {
   try { provider = resolveProvider({ providerId: opts.provider, model: opts.model, baseUrl: opts.baseUrl, apiKey: opts.apiKey }); }
   catch (e) { console.error(C.red(`error: ${e instanceof Error ? e.message : String(e)}`)); process.exit(1); }
   syncContextWindow(opts, provider);
+  startMemoryGitSync();
   let mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));
   const tgToolDefs = telegramToolDefs();
   const session: SessionState = {
@@ -1124,6 +1125,7 @@ async function main(): Promise<void> {
   }
 
   syncContextWindow(opts, provider);
+  startMemoryGitSync();
   const session: Session = { provider, cwd: opts.cwd, mode: opts.mode, history: [], usage: { input: 0, output: 0 }, costUsd: null, steps: 0, approveState: { all: false, approved: new Set() }, todos: [], pendingImages: [] };
 
   let mcp = await connectMcpServers((m) => console.error(C.dim(`warn: ${m}`)));
