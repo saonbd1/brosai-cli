@@ -141,9 +141,16 @@ export const DASHBOARD_HTML = `<!doctype html>
     .approval-actions .danger{border-color:#f8717166;color:#ff9c96;background:#241114}
     .question-card{border-color:#58a6ff88;background:#0d1526}
     .question-card .approval-head{color:#79b8ff}
-    .question-text{margin:0 15px 11px;padding:9px 11px;border:1px solid #2c3a56;border-radius:6px;background:#0b0f1b;color:#e7edf9;font-size:13px;white-space:pre-wrap;word-break:break-word}
+    .question-text{margin:0 15px 11px;padding:12px 13px;border:1px solid #2c3a56;border-radius:8px;background:#0b0f1b;color:#e7edf9;font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+    .qopts{display:flex;flex-direction:column;gap:6px;padding:0 15px 11px}
+    .qopt{display:flex;align-items:center;gap:9px;width:100%;padding:9px 11px;border:1px solid var(--line2);border-radius:8px;background:#111a2e;color:var(--text);font-size:13px;text-align:left;cursor:pointer;transition:border-color .12s,background .12s}
+    .qopt:hover{border-color:#58a6ff;background:#13203a}
+    .qopt .qn{flex:0 0 auto;width:20px;height:20px;border-radius:6px;border:1px solid #58a6ff66;color:#79b8ff;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center}
+    .conn-sec{padding:12px 15px 4px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+    .conn-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent-hi);margin-right:6px;vertical-align:1px}
+    .drawer-row .danger-btn{margin-left:6px}
     .question-input{display:flex;gap:8px;padding:0 15px 13px}
-    .question-input input{flex:1;height:30px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:#0b0f1b;color:#e7edf9;font-size:12.5px;outline:none}
+    .question-input input{flex:1;height:32px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:#0b0f1b;color:#e7edf9;font-size:13px;outline:none}
     .question-input input:focus{border-color:#58a6ff}
 
     .comp{flex:0 0 auto;padding:8px 24px 14px;display:flex;justify-content:center}
@@ -351,6 +358,9 @@ export const DASHBOARD_HTML = `<!doctype html>
         <button class="ib" id="mcpToggle" title="MCP servers">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 20.4 8v8L12 20.4 3.6 16V8z"></path><path d="M12 12v8.4M3.6 8 12 12l8.4-4"></path></svg>
         </button>
+        <button class="ib" id="connToggle" title="Connections" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>
+        </button>
       </header>
       <div class="mode-banner" id="modeBanner">Plan mode — read-only tools only</div>
       <div class="messages" id="messages">
@@ -471,6 +481,16 @@ export const DASHBOARD_HTML = `<!doctype html>
     </div>
     <div class="empty-note" style="margin-top:8px">Saves provider settings and switches to it.</div>
   </div>
+  <div class="drawer hidden" id="connDrawer">
+    <div class="drawer-head"><strong>Connections</strong><button class="icon-btn" id="connClose">Close</button></div>
+    <div class="conn-sec">Account</div>
+    <div id="connAccount"></div>
+    <div class="conn-sec">Providers</div>
+    <div id="connProviders"></div>
+    <div class="conn-sec">MCP servers</div>
+    <div id="connMcp"></div>
+    <div style="padding:10px 15px"><button class="icon-btn" id="connManageMcp">Manage MCP servers</button></div>
+  </div>
   <div class="overlay hidden" id="diffOverlay">
     <div class="overlay-card">
       <div class="overlay-head"><strong>Workspace diff</strong><button class="icon-btn" id="diffClose">Close</button></div>
@@ -538,7 +558,19 @@ export const DASHBOARD_HTML = `<!doctype html>
         setText('mcpCount',(s.mcp||[]).length);
         $('mcpList').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map((m,i)=>\`<div class="drawer-row"\${m.disabled?' style="opacity:.55"':''}><span><strong>\${esc(m.name)}</strong>\${m.disabled?' <span class="muted">(disabled)</span>':''}<br><span class="muted mono">\${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span><span><button class="danger-btn" data-tg="\${i}" style="margin-right:6px">\${m.disabled?'Enable':'Disable'}</button><button class="danger-btn" data-rm="\${i}">Remove</button></span></div>\`).join(''):'<div class="muted">No MCP servers configured</div>';
         $('mcpRail').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map(m=>\`<button class="item" title="Manage \${esc(m.name)}"><span class="d"></span><span class="txt"><span class="nm">\${esc(m.name)}</span><span class="sub">\${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span></button>\`).join(''):'<div class="empty-note">No servers connected</div>';
+        renderConn(s);
       }catch{$('connection').style.background='var(--red)'}
+    }
+    function renderConn(s){
+      const authLabel={local:'This device (localhost)',google:'Signed in with Google',token:'Access token'}[s.auth]||s.auth||'—';
+      $('connAccount').innerHTML=\`<div class="drawer-row"><span><strong>Session</strong><br><span class="muted">\${esc(authLabel)}</span></span><span><button class="danger-btn" id="connSignOut">Sign out</button></span></div>\`;
+      const ps=s.providers||[];
+      $('connProviders').innerHTML=ps.length?ps.map(p=>\`<div class="drawer-row"><span><span class="conn-dot" \${p.active?'':'style="background:var(--line2)"'}></span><strong>\${esc(p.name)}</strong>\${p.active?' <span class="muted">(active)</span>':''}<br><span class="muted mono">\${esc(p.model||'')}</span></span><span><button class="icon-btn" data-cfgp="\${esc(p.id)}">Configure</button></span></div>\`).join(''):'<div class="muted" style="padding:4px 15px 10px">No providers</div>';
+      const ms=s.mcp||[];
+      $('connMcp').innerHTML=ms.length?ms.map((m,i)=>\`<div class="drawer-row"\${m.disabled?' style="opacity:.55"':''}><span><strong>\${esc(m.name)}</strong>\${m.disabled?' <span class="muted">(disabled)</span>':' <span class="conn-dot"></span>'}<br><span class="muted mono">\${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span><span><button class="danger-btn" data-ctg="\${i}" style="margin-right:6px">\${m.disabled?'Enable':'Disable'}</button><button class="danger-btn" data-crm="\${i}">Remove</button></span></div>\`).join(''):'<div class="muted" style="padding:4px 15px 10px">No MCP servers configured</div>';
+      $('connSignOut').onclick=async()=>{await api('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});location.reload()};
+      $('connProviders').querySelectorAll('[data-cfgp]').forEach(b=>b.onclick=()=>{closeSheets();$('pProvider').value=b.dataset.cfgp;fillProv();$('provDrawer').classList.remove('hidden')});
+      $('connMcp').addEventListener('click',async e=>{const tg=e.target.closest('[data-ctg]');if(tg){const name=ms[Number(tg.dataset.ctg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-crm]');if(!b)return;const name=ms[Number(b.dataset.crm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
     }
     function setMode(mode){
       document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
@@ -744,8 +776,8 @@ export const DASHBOARD_HTML = `<!doctype html>
       window._qopts=window._qopts||{};
       const qCards=(q||[]).map(x=>{
         window._qopts[x.id]=x.options||[];
-        const opts=(x.options||[]).map((o,i)=>\`<button data-qopt="\${i}">\${esc(o)}</button>\`).join('');
-        return \`<div class="approval question-card" data-qid="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.6-3 4"/><circle cx="12" cy="17.6" r=".4" fill="currentColor"/></svg>Agent asks<span class="m">question</span></div><div class="question-text">\${esc(x.question)}</div><div class="approval-actions">\${opts}</div><div class="question-input"><input class="qtext" placeholder="Type your answer…" maxlength="4000"><button data-qsend="1">Send</button><button class="danger" data-qskip="1">Skip</button></div></div>\`;
+        const opts=(x.options||[]).map((o,i)=>\`<button class="qopt" data-qopt="\${i}"><span class="qn">\${i+1}</span><span>\${esc(o)}</span></button>\`).join('');
+        return \`<div class="approval question-card" data-qid="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.6-3 4"/><circle cx="12" cy="17.6" r=".4" fill="currentColor"/></svg>Agent asks<span class="m">question</span></div><div class="question-text">\${esc(x.question)}</div>\${opts?\`<div class="qopts">\${opts}</div>\`:''}<div class="question-input"><input class="qtext" placeholder="Type your answer…" maxlength="4000"><button data-qsend="1">Send</button><button class="danger" data-qskip="1">Skip</button></div></div>\`;
       }).join('');
       const aCards=(a||[]).map(x=>\`<div class="approval" data-id="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4 19.4 7v6c0 4-3.2 6.6-7.4 7.6C7.8 19.6 4.6 17 4.6 13V7Z"></path><path d="M9.2 12.2 11.4 14.4 15 10.6"></path></svg>Approval required<span class="m">\${esc(x.command||x.tool||'shell')}</span></div><pre class="approval-command mono">\${esc(x.cmd)}</pre><div class="approval-actions"><button data-ok="1" data-all="0">Once</button><button class="warn" data-ok="1" data-all="1">All session</button><button class="danger" data-ok="0" data-all="0">Deny</button></div></div>\`).join('');
       $('approvalStack').innerHTML=qCards+aCards;
@@ -772,6 +804,9 @@ export const DASHBOARD_HTML = `<!doctype html>
     const openProv=()=>{closeSheets();$('provDrawer').classList.remove('hidden');fillProv()};
     $('modelPillBtn').onclick=openProv;
     $('provClose').onclick=()=>$('provDrawer').classList.add('hidden');
+    const openConn=()=>{getState();$('connDrawer').classList.remove('hidden')};
+    $('connToggle').onclick=openConn;$('connManageMcp').onclick=()=>{$('connDrawer').classList.add('hidden');openMcp()};
+    $('connClose').onclick=()=>$('connDrawer').classList.add('hidden');
     $('pProvider').onchange=fillProv;
     $('pFetch').onclick=async()=>{const u=$('pUrl').value.trim(),k=$('pKey').value.trim();if(!u){$('pMsg').textContent='base URL required';return}$('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});$('pModelList').innerHTML=(r.models||[]).map(m=>\`<option value="\${esc(m)}">\`).join('');$('pMsg').textContent=r.error||(r.models?.length?r.models.length+' models':'none found')};
     $('pSave').onclick=async()=>{const body={id:$('pProvider').value,name:$('pName').value.trim(),baseUrl:$('pUrl').value.trim(),model:$('pModel').value.trim()};const k=$('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});$('pMsg').textContent=r.error||'saved';if(!r.error){$('provDrawer').classList.add('hidden');getState()}};

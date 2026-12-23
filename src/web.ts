@@ -261,7 +261,8 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         return json(200, { ok: true });
       }
       if (req.method === "GET" && url.pathname === "/api/state") {
-        return json(200, ctl ? ctl.getState() : { mode: "act", provider: null, providers: [], mcp: [] });
+        const auth = localHost ? "local" : validAdminToken(cookieVal("brosai_admin")) ? "google" : "token";
+        return json(200, { ...(ctl ? ctl.getState() : { mode: "act", provider: null, providers: [], mcp: [] }), auth });
       }
       if (req.method === "GET" && url.pathname === "/api/diff" && ctl?.getDiff) {
         return json(200, await ctl.getDiff());
