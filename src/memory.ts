@@ -354,7 +354,9 @@ export function memoryGitSync(): string {
       }
     }
     if (!pulled) { syncWarn("pull --rebase failed (conflict?) — push skipped, will retry"); return "pull failed"; }
-    try { gitMemory(["push"]); syncWarn(""); return "synced"; }
+    // -u origin HEAD: pushes to the same-named remote branch and sets upstream
+    // when missing (first sync after a manual/partial init).
+    try { gitMemory(["push", "-u", "origin", "HEAD"]); syncWarn(""); return "synced"; }
     catch { syncWarn("push failed (remote ahead or auth?) — will retry"); return "push failed"; }
   } catch (e) {
     syncWarn(e instanceof Error ? e.message.split("\n")[0] : String(e));
