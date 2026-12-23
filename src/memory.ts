@@ -188,6 +188,22 @@ export function loadMemoryPrompt(userId: string): string {
   return `\n\n## Memory\n\n${MEMORY_GUIDE}\n\n${renderScope(`User memory (${sanitizeUserId(userId)})`, "user", userId)}\n\n${renderScope("Shared memory", "shared", userId)}\n`;
 }
 
+/** Shared-scope facts only, formatted for injection — no user scope, no tool guide.
+ *  Safe for anonymous surfaces (public chat, widgets): contains only what every
+ *  agent may know. Empty string when memory is disabled or shared/ is empty. */
+export function loadSharedMemoryFacts(): string {
+  if (process.env.BROS_MEMORY === "off") return "";
+  try { if (readConfig().memory?.enabled === false) return ""; } catch {}
+  const userId = resolveUserId();
+  const files = listMemory("shared", userId);
+  if (!files.length) return "";
+  const total = files.reduce((n, f) => n + f.chars, 0);
+  if (total <= INLINE_CHARS) {
+    return files.map((f) => `#### ${f.name}\n${(readMemory("shared", userId, f.name) ?? "").trim()}`).join("\n\n");
+  }
+  return files.map((f) => `- ${f.name} — ${f.description || "(no summary)"}`).join("\n");
+}
+
 /** Text for `/memory` in the CLI. */
 export function memorySummary(userId: string): string {
   const lines: string[] = [];
