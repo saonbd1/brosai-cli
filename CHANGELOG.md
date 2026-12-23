@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.34] — 2026-12-23
+
+### Added
+- **MCP server disable/enable toggle**: configured MCP servers can now be disconnected without deleting their config — a disabled server never spawns, contributes no tool schemas to prompts, and reconnects on re-enable. Dashboard MCP drawer gets a Disable/Enable button per server (`POST /api/mcp/toggle`); disabled rows render dimmed and `mcp_list` marks them.
+
+### Fixed
+- Embedded HTML pages (`public`, `dashboard`, legal): `*.html` is now `eol=lf` in `.gitattributes`. Template-literal embedding normalizes CRLF to LF, so HTML sources checked out as CRLF on Windows broke the `public.ts`/`public.html` sync test and the `send()` extraction check. Regenerated `dashboard.ts`/`legal.ts`.
+
 ## [v0.6.33] — 2026-12-11
 
 ### Added
