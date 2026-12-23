@@ -27,6 +27,41 @@ if ! git diff --cached --quiet; then
   git push origin HEAD
 fi
 
+echo "==> updating CHANGELOG.md"
+PREV=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$' | head -1 || true)
+RANGE="${PREV:+$PREV..}HEAD"
+mapfile -t SUBJECTS < <(git log --no-merges --pretty=%s "$RANGE" | grep -vE '^(release:|docs: changelog)' || true)
+
+shopt -s nocasematch
+ADD=""; FIX=""; SEC=""; CHG=""
+for s in "${SUBJECTS[@]:-}"; do
+  [ -z "$s" ] && continue
+  if [[ "$s" =~ security|vulnerab|cve ]]; then SEC+="- $s"$'\n'
+  elif [[ "$s" =~ ^(add|adds|added|new|feat|implement|introduce|support|create|ship|launch)([[:space:]:,-]|$) ]]; then ADD+="- $s"$'\n'
+  elif [[ "$s" =~ ^(fix|fixes|fixed|bug|correct|repair|resolve|patch|prevent)([[:space:]:,-]|$) ]]; then FIX+="- $s"$'\n'
+  else CHG+="- $s"$'\n'; fi
+done
+shopt -u nocasematch
+[ -z "$ADD$FIX$SEC$CHG" ] && CHG="- Maintenance release"$'\n'
+
+{
+  echo "## [$TAG] — $(date +%F)"; echo
+  [ -n "$ADD" ] && { echo "### Added"; echo; printf '%s' "$ADD"; echo; }
+  [ -n "$FIX" ] && { echo "### Fixed"; echo; printf '%s' "$FIX"; echo; }
+  [ -n "$SEC" ] && { echo "### Security"; echo; printf '%s' "$SEC"; echo; }
+  [ -n "$CHG" ] && { echo "### Changed"; echo; printf '%s' "$CHG"; echo; }
+} > /tmp/cl-section.md
+
+FIRST=$(grep -n '^## \[' CHANGELOG.md | head -1 | cut -d: -f1 || true)
+if [ -n "$FIRST" ]; then
+  { head -n $((FIRST-1)) CHANGELOG.md; cat /tmp/cl-section.md; echo; tail -n +"$FIRST" CHANGELOG.md; } > /tmp/cl-new.md
+else
+  cp CHANGELOG.md /tmp/cl-new.md && cat /tmp/cl-section.md >> /tmp/cl-new.md
+fi
+mv /tmp/cl-new.md CHANGELOG.md
+git add CHANGELOG.md
+git commit -m "docs: changelog for $TAG" && git push origin HEAD
+
 echo "==> zipping source"
 git archive --format=zip --prefix="brosai-cli-$VER/" HEAD -o "/tmp/brosai-src-$VER.zip"
 
