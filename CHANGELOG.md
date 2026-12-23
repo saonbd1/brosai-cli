@@ -3,6 +3,17 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.35] — 2026-12-23
+
+### Added
+- **Web turns re-attach after refresh**: every turn's SSE frames are buffered server-side (cap 4000) and fanned out to watchers; `GET /api/turn/stream` replays missed frames on attach. The dashboard subscribes on load and renders the in-flight turn up to its user-message boundary — refreshing mid-task no longer looks frozen, and turns started elsewhere (Telegram, another tab) appear live.
+- **Memory git-sync**: `memory.gitRemote` in config (or `BROS_MEMORY_GIT` env) turns `~/.brosai/memory` into a synced git working copy — secret-scan → commit → `pull --rebase` → `push` on startup, every 5 min, and ~15 s after memory writes. First run clones the remote or baseline-merges existing memories; secret-looking files block sync entirely.
+- **Connections board**: new dashboard drawer (plug icon) consolidating session/auth method, all configured providers with active markers and per-provider Configure shortcuts, and an MCP server summary with inline Enable/Disable/Remove. `/api/state` now reports the auth method (`local`/`google`/`token`).
+- **Richer question cards**: pending agent questions render as proper cards — highlighted question box, vertical numbered option buttons, free-text answer field, Send/Skip.
+
+### Fixed
+- **Public chat sees shared memory**: `brosai public` previously bypassed the memory pipeline entirely, so agents couldn't answer questions about the product itself. Shared-scope memory facts are now injected fresh into every public-chat system prompt (no restart needed), with an explicit rule allowing official project links — fixes refusals like "how do I install brosai?".
+
 ## [v0.6.34] — 2026-12-23
 
 ### Added
