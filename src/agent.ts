@@ -46,14 +46,17 @@ export interface AgentResult {
   error?: string;
 }
 
-const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill", "web_search"]);
+const PARALLEL_SAFE = new Set(["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill", "web_search", "mcp_list"]);
 const MAX_PARALLEL = 5;
 
 /** True when a call cannot change workspace state and never prompts, so it may run alongside its neighbours. */
-function parallelSafe(tc: { name: string; arguments: string }): boolean {
+function parallelSafe(tc: { name: string; arguments: string }, defs: ToolDef[]): boolean {
   if (PARALLEL_SAFE.has(tc.name)) return true;
+  if (tc.name === "memory") { try { return JSON.parse(tc.arguments || "{}").action === "view"; } catch { return false; } }
   if (tc.name === "spawn_agent") { try { return JSON.parse(tc.arguments || "{}").read_only === true; } catch { return false; } }
-  return false;
+  // MCP tools flagged readOnlyHint by the server, plus any built-in marked readOnly.
+  const def = defs.find((d) => d.name === tc.name);
+  return def?.readOnly === true;
 }
 
 export async function runAgent(prompt: string, opts: AgentOptions): Promise<AgentResult> {
@@ -189,7 +192,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
       let j = i + 1;
       // Consecutive read-only calls run concurrently, capped at MAX_PARALLEL per
       // batch; state-changing calls break the batch and run strictly in order.
-      if (parallelSafe(toolCalls[i])) while (j < toolCalls.length && j - i < MAX_PARALLEL && parallelSafe(toolCalls[j])) j++;
+      if (parallelSafe(toolCalls[i], defs)) while (j < toolCalls.length && j - i < MAX_PARALLEL && parallelSafe(toolCalls[j], defs)) j++;
       const batch = toolCalls.slice(i, j);
       for (const tc of batch) opts.events?.onToolStart?.(tc.name, tc.arguments);
       const timed = async (tc: { id: string; name: string; arguments: string }) => {
@@ -203,9 +206,16 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
           throw e;
         }
       };
+      // Identical read-only calls in one batch (model retrying the same read) run once.
+      const dedup = new Map<string, Promise<ToolResult>>();
       const results = batch.length === 1
         ? [await timed(batch[0])]
-        : await Promise.all(batch.map(timed));
+        : await Promise.all(batch.map((tc) => {
+            const key = tc.name + "\n" + tc.arguments;
+            let p = dedup.get(key);
+            if (!p) { p = timed(tc); dedup.set(key, p); }
+            return p;
+          }));
       batch.forEach((tc, k) => {
         opts.events?.onToolEnd?.(tc.name, results[k]);
         pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: results[k].output });

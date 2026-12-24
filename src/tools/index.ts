@@ -19,6 +19,8 @@ export interface ToolDef {
   execute: (args: any, ctx: ToolContext) => Promise<ToolResult>;
   /** Set on MCP-bridged tools: the config name of the server that owns them. */
   mcpServer?: string;
+  /** Tool cannot mutate state (MCP readOnlyHint or built-in read-only) — eligible for parallel execution. */
+  readOnly?: boolean;
   /** Deferred-loading group: the tool's schema stays out of prompts until the group (or the tool itself) is activated via load_tools. */
   group?: string;
 }

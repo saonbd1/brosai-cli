@@ -133,7 +133,7 @@ class McpClient {
     });
   }
 
-  async listTools(): Promise<{ name: string; description?: string; inputSchema?: any }[]> {
+  async listTools(): Promise<{ name: string; description?: string; inputSchema?: any; annotations?: { readOnlyHint?: boolean } }[]> {
     const res = await this.request("tools/list");
     return Array.isArray(res?.tools) ? res.tools : [];
   }
@@ -237,7 +237,7 @@ class McpHttpClient {
     });
   }
 
-  async listTools(): Promise<{ name: string; description?: string; inputSchema?: any }[]> {
+  async listTools(): Promise<{ name: string; description?: string; inputSchema?: any; annotations?: { readOnlyHint?: boolean } }[]> {
     const res = await this.request("tools/list");
     return Array.isArray(res?.tools) ? res.tools : [];
   }
@@ -287,7 +287,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
   const makeClient = (name: string, cfg: McpServerConfig) =>
     cfg.url ? new McpHttpClient(name, cfg) : new McpClient(name, cfg as McpServerConfig & { command: string });
 
-  const buildDefs = (name: string, c: McpClient | McpHttpClient, tools: { name: string; description?: string; inputSchema?: any }[]): ToolDef[] =>
+  const buildDefs = (name: string, c: McpClient | McpHttpClient, tools: { name: string; description?: string; inputSchema?: any; annotations?: { readOnlyHint?: boolean } }[]): ToolDef[] =>
     tools.map((t) => {
       const toolName = `mcp__${sanitize(name)}__${sanitize(t.name)}`;
       return {
@@ -295,6 +295,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
         description: `[MCP:${name}] ${t.description ?? t.name}`,
         parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
         mcpServer: name,
+        readOnly: t.annotations?.readOnlyHint === true,
         execute: async (args: any, ctx: any): Promise<ToolResult> => {
           const argObj = args && typeof args === "object" ? args : {};
           if (ctx.approve) {
