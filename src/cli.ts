@@ -1231,7 +1231,16 @@ async function main(): Promise<void> {
           const s = readConfig().providers[d.id]?.settings;
           return { id: d.id, name: s?.name ?? d.name, model: s?.model ?? d.models[0], active: d.id === provider.def.id };
         }),
-        mcp: Object.entries(listMcpServers()).map(([name, s]) => ({ name, command: s.command, args: s.args, url: s.url, headers: s.headers, disabled: !!s.disabled })),
+        mcp: Object.entries(listMcpServers()).map(([name, s]) => {
+          const defs = (session.mcpDefs ?? []).filter((d) => d.mcpServer === name);
+          return {
+            name, command: s.command, args: s.args, url: s.url, headers: s.headers, disabled: !!s.disabled,
+            transport: s.url ? "http" : "stdio",
+            tools: defs.length,
+            toolNames: defs.map((d) => d.name),
+            activated: defs.length > 0 && ((session.mcpActivated?.has(name) ?? false) || defs.length <= MCP_LAZY_MIN_TOOLS),
+          };
+        }),
         context: (() => {
           const systemTokens = estimateTokens([{ role: "system", content: (opts.mode === "plan" ? PLAN_PROMPT : SYSTEM_PROMPT) + loadContextFiles(opts.cwd) + loadMemoryPrompt(resolveUserId()) }]);
           const historyTokens = estimateTokens(session.history);

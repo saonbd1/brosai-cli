@@ -257,6 +257,25 @@ export const DASHBOARD_HTML = `<!doctype html>
     .mcp-form textarea{min-height:50px;resize:vertical}
     .mcp-form label{align-self:center;color:var(--muted);font-size:11.5px}
     .danger-btn{height:28px;border:1px solid #f8514966;border-radius:5px;background:#da36331c;color:#ff9c96;padding:0 9px;font-size:11.5px}
+    .mcp-page-card{width:min(980px,95vw);max-height:88vh;max-height:88dvh}
+    .mcp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:10px}
+    .mcp-card{border:1px solid var(--line2);border-radius:9px;background:#0d1526;padding:11px 12px;display:flex;flex-direction:column;gap:7px}
+    .mcp-card.off{opacity:.55}
+    .mcp-card-head{display:flex;align-items:center;gap:8px;min-width:0}
+    .mcp-card-head strong{font-size:13.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .mcp-badge{flex:0 0 auto;font-family:var(--mono);font-size:10px;letter-spacing:.04em;text-transform:uppercase;padding:2px 7px;border-radius:99px;border:1px solid #58a6ff55;color:#79b8ff}
+    .mcp-badge.http{border-color:#a371f755;color:#d2a8ff}
+    .mcp-badge.off{border-color:var(--line2);color:var(--dim)}
+    .mcp-card .endpoint{font-family:var(--mono);font-size:11px;color:var(--muted);word-break:break-all}
+    .mcp-card details{font-size:11.5px}
+    .mcp-card summary{cursor:pointer;color:var(--accent-hi);font-size:11.5px;list-style:none}
+    .mcp-card summary::-webkit-details-marker{display:none}
+    .mcp-tools{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+    .mcp-tools span{font-family:var(--mono);font-size:10px;color:var(--fg2);background:#111a2e;border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+    .mcp-card-acts{display:flex;gap:7px;margin-top:2px}
+    .mcp-card-acts button{height:26px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:#141d33;color:var(--fg2);font-size:11.5px}
+    .mcp-card-acts button:hover{background:#1a2440}
+    .mcp-card-acts .danger-btn{margin-left:auto}
     .overlay{position:fixed;z-index:30;inset:0;background:#000a;display:grid;place-items:center;padding:16px}
     .overlay-card{width:min(860px,92vw);max-height:84vh;max-height:84dvh;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:10px;background:#0e1524;box-shadow:0 24px 60px #000c}
     .overlay-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line2);gap:10px}
@@ -478,13 +497,17 @@ export const DASHBOARD_HTML = `<!doctype html>
   </div>
 
   <div class="scrim hidden" id="scrim"></div>
-  <div class="drawer hidden" id="mcpDrawer">
-    <div class="drawer-head"><strong>MCP servers</strong><button class="icon-btn" id="mcpClose">Close</button></div>
-    <div id="mcpList"></div>
-    <div class="mcp-form">
-      <label>Name</label><input id="mName" placeholder="auto">
-      <label>Config</label><textarea id="mCfg" rows="4" placeholder='Paste the server config from its docs, e.g. {"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"…"}} or {"url":"https://…/mcp","headers":{…}} — or just a command like: npx -y @modelcontextprotocol/server-fetch'></textarea>
-      <span></span><div><button class="icon-btn" id="mAdd">Connect</button> <span class="muted" id="mMsg"></span></div>
+  <div class="overlay hidden" id="mcpPage">
+    <div class="overlay-card mcp-page-card">
+      <div class="overlay-head"><strong>MCP servers</strong><span class="muted" id="mcpPageCount"></span><button class="icon-btn" id="mcpPageClose">Close</button></div>
+      <div class="overlay-body">
+        <div class="mcp-grid" id="mcpPageList"></div>
+        <div class="mcp-form" style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
+          <label>Name</label><input id="mName" placeholder="auto">
+          <label>Config</label><textarea id="mCfg" rows="4" placeholder='Paste the server config from its docs, e.g. {"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"…"}} or {"url":"https://…/mcp","headers":{…}} — or just a command like: npx -y @modelcontextprotocol/server-fetch'></textarea>
+          <span></span><div><button class="icon-btn" id="mAdd">Connect</button> <span class="muted" id="mMsg"></span></div>
+        </div>
+      </div>
     </div>
   </div>
   <div class="drawer hidden" id="provDrawer">
@@ -574,7 +597,8 @@ export const DASHBOARD_HTML = `<!doctype html>
         if(s.sessionFile&&$('sessionTitle').dataset.fixed!=='1'){$('sessionTitle').dataset.fixed='1';setTitle((sessions.find(x=>x.file===s.sessionFile)?.title)||sessionLabel(s.sessionFile))}
         setMode(s.mode);ctx=s.context||null;renderRail();
         setText('mcpCount',(s.mcp||[]).length);
-        $('mcpList').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map((m,i)=>\`<div class="drawer-row"\${m.disabled?' style="opacity:.55"':''}><span><strong>\${esc(m.name)}</strong>\${m.disabled?' <span class="muted">(disabled)</span>':''}<br><span class="muted mono">\${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span><span><button class="danger-btn" data-tg="\${i}" style="margin-right:6px">\${m.disabled?'Enable':'Disable'}</button><button class="danger-btn" data-rm="\${i}">Remove</button></span></div>\`).join(''):'<div class="muted">No MCP servers configured</div>';
+        window._mcpMs=s.mcp||[];
+        renderMcpPage(window._mcpMs);
         $('mcpRail').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map(m=>\`<button class="item" title="Manage \${esc(m.name)}"><span class="d"></span><span class="txt"><span class="nm">\${esc(m.name)}</span><span class="sub">\${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span></button>\`).join(''):'<div class="empty-note">No servers connected</div>';
         renderConn(s);
         api('/api/toolstats').then(r=>{if(!r.error)renderToolStats(r.tools||[])}).catch(()=>{});
@@ -825,9 +849,24 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('approvalStack').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('qtext')){e.target.closest('.question-card').querySelector('[data-qsend]').click()}});
     setInterval(pollApprovals,1000);
     /* mcp */
-    const openMcp=()=>{closeSheets();$('mcpDrawer').classList.remove('hidden')};
+    function renderMcpPage(ms){
+      $('mcpPageCount').textContent=ms.length?ms.length+' server'+(ms.length===1?'':'s'):'';
+      $('mcpPageList').innerHTML=ms.length?ms.map((m,i)=>{
+        const ep=m.url||([m.command||'',...(m.args||[])].join(' ').trim())||'';
+        const state=m.disabled?'disabled':(m.activated?'active':'lazy');
+        const tools=(m.toolNames&&m.toolNames.length)?\`<details><summary>\${m.tools} tool\${m.tools===1?'':'s'} — show</summary><div class="mcp-tools">\${m.toolNames.map(t=>\`<span>\${esc(t)}</span>\`).join('')}</div></details>\`:\`<span class="muted" style="font-size:11.5px">\${m.tools||0} tools</span>\`;
+        return \`<div class="mcp-card\${m.disabled?' off':''}">
+          <div class="mcp-card-head"><span class="mcp-badge \${m.url?'http':''} \${m.disabled?'off':''}">\${esc(m.transport||'stdio')}</span><strong>\${esc(m.name)}</strong><span class="muted" style="font-size:11px">\${state}</span></div>
+          <div class="endpoint">\${esc(ep)}</div>
+          \${tools}
+          <div class="mcp-card-acts"><button data-tg="\${i}">\${m.disabled?'Enable':'Disable'}</button><button class="danger-btn" data-rm="\${i}">Remove</button></div>
+        </div>\`;
+      }).join(''):'<div class="muted" style="grid-column:1/-1;padding:8px 0">No MCP servers configured — paste a config below to add one.</div>';
+    }
+    const openMcp=()=>{closeSheets();getState();$('mcpPage').classList.remove('hidden')};
     $('mcpToggle').onclick=openMcp;$('mcpManage').onclick=openMcp;$('mcpRail').onclick=openMcp;
-    $('mcpClose').onclick=()=>$('mcpDrawer').classList.add('hidden');
+    $('mcpPageClose').onclick=()=>$('mcpPage').classList.add('hidden');
+    $('mcpPage').addEventListener('click',e=>{if(e.target===$('mcpPage'))$('mcpPage').classList.add('hidden')});
     /* Accepts: {"command":..,"args":[..],"env":{..}}, {"url":..,"headers":{..}},
        wrapped forms {"mcpServers":{"name":{..}}} / {"name":{..}}, or a bare command line. */
     function parseMcpCfg(raw){
@@ -862,7 +901,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       else{if(!cfg.command){$('mMsg').textContent='need "command" or "url" in the config';return}body.command=cfg.command;body.args=cfg.args||[];body.env=cfg.env}
       const r=await api('/api/mcp/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
       $('mMsg').textContent=r.error||(r.ok?'Connected: '+name:'')||'Connected';if(r.ok)$('mCfg').value='';getState()};
-    $('mcpList').addEventListener('click',async e=>{const tg=e.target.closest('[data-tg]');if(tg){const s=await api('/api/state');const name=s.mcp?.[Number(tg.dataset.tg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-rm]');if(!b)return;const s=await api('/api/state');const name=s.mcp?.[Number(b.dataset.rm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
+    $('mcpPageList').addEventListener('click',async e=>{const ms=window._mcpMs||[];const tg=e.target.closest('[data-tg]');if(tg){const name=ms[Number(tg.dataset.tg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-rm]');if(!b)return;const name=ms[Number(b.dataset.rm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
     /* provider settings */
     const fillProv=()=>{const id=$('pProvider').value,p=providers.find(x=>x.id===id);$('pName').value=p?.name||'';$('pModel').value=p?.model||'';$('pMsg').textContent=''};
     const openProv=()=>{closeSheets();$('provDrawer').classList.remove('hidden');fillProv()};
