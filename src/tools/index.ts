@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { BinaryFileError, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
 import { canUseReaderProxy } from "./netguard.ts";
 import { globalSkillsDir, listSkills, projectSkillsDir } from "../skills.ts";
@@ -187,6 +189,66 @@ async function ddgLiteSearch(q: string, max: number): Promise<SearchHit[] | null
   return hits.length ? hits : null;
 }
 
+const execFileP = promisify(execFile);
+
+/** Local Scrapebox install — shells out to search_cli.py (real Google/Bing/Yahoo SERPs, no API key). Needs BROS_SCRAPEBOX_DIR pointing at the scrapebox-api folder. */
+async function scrapeboxSearch(q: string, max: number): Promise<SearchHit[] | null> {
+  const dir = process.env.BROS_SCRAPEBOX_DIR;
+  if (!dir) return null;
+  const cli = join(dir, "search_cli.py");
+  if (!existsSync(cli)) return null;
+  const bundledPy = join(dir, "Python", "python.exe");
+  const py = existsSync(bundledPy) ? bundledPy : (process.platform === "win32" ? "python" : "python3");
+  const engine = process.env.BROS_SCRAPEBOX_ENGINE || "bing";
+  try {
+    const { stdout } = await execFileP(py, [cli, "--engine", engine, "--keyword", q, "--pages", "1", "--max", String(max)], {
+      cwd: dir, timeout: 90_000, maxBuffer: 8_000_000, windowsHide: true,
+    });
+    // Engine drivers log to stdout; the payload is the last line starting with '{'.
+    const line = stdout.trim().split(/\r?\n/).filter((l) => l.startsWith("{")).pop();
+    if (!line) return null;
+    const j = JSON.parse(line);
+    if (!j.ok) return null;
+    const hits = (j.results ?? [])
+      .filter((u: unknown): u is string => typeof u === "string" && /^https?:\/\//.test(u))
+      .slice(0, max)
+      .map((u: string) => {
+        let title = u;
+        try { title = new URL(u).hostname.replace(/^www\./, ""); } catch {}
+        return { title, url: u, snippet: "" };
+      });
+    return hits.length ? hits : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Public SearXNG instances — free JSON API, no key. Instances die/rate-limit often, so try a few. */
+const SEARXNG_INSTANCES = [
+  "https://searx.be",
+  "https://search.inetol.net",
+  "https://baresearch.org",
+];
+
+async function searxngSearch(q: string, max: number): Promise<SearchHit[] | null> {
+  for (const base of SEARXNG_INSTANCES) {
+    try {
+      const res = await fetch(`${base}/search?q=${encodeURIComponent(q)}&format=json`, {
+        signal: AbortSignal.timeout(12_000),
+        headers: { accept: "application/json", "user-agent": SEARCH_UA },
+      });
+      if (!res.ok) continue;
+      const j: any = await res.json();
+      const hits = (j.results ?? [])
+        .slice(0, max)
+        .map((r: any) => ({ title: String(r.title ?? ""), url: String(r.url ?? ""), snippet: String(r.content ?? "") }))
+        .filter((r: SearchHit) => r.url);
+      if (hits.length) return hits;
+    } catch { /* try next instance */ }
+  }
+  return null;
+}
+
 /** Brave Search API — real index, needs BROS_BRAVE_API_KEY or BRAVE_API_KEY. Free tier ~2k queries/mo. */
 async function braveSearch(q: string, max: number): Promise<SearchHit[] | null> {
   const key = process.env.BROS_BRAVE_API_KEY || process.env.BRAVE_API_KEY;
@@ -223,8 +285,10 @@ async function wikiSearch(q: string, max: number): Promise<SearchHit[] | null> {
 
 async function webSearch(q: string, max: number): Promise<ToolResult> {
   try {
-    // Chain: Brave API (if keyed) → DuckDuckGo scrape → Wikipedia.
-    const hits = (await braveSearch(q, max))
+    // Chain: local Scrapebox (BROS_SCRAPEBOX_DIR) → Brave API (if keyed) → SearXNG → DuckDuckGo → Wikipedia.
+    const hits = (await scrapeboxSearch(q, max))
+      ?? (await braveSearch(q, max))
+      ?? (await searxngSearch(q, max))
       ?? (await ddgHtmlSearch(q, max))
       ?? (await ddgLiteSearch(q, max))
       ?? (await wikiSearch(q, max));
@@ -641,7 +705,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "web_search",
     group: "web",
-    description: "Search the web. Returns result titles, URLs, and snippets. Read-only. Uses Brave Search API when BROS_BRAVE_API_KEY/BRAVE_API_KEY is set, else DuckDuckGo, else Wikipedia. Use for research, then web_fetch promising URLs for full content.",
+    description: "Search the web. Returns result titles, URLs, and snippets. Read-only. Uses a local Scrapebox install when BROS_SCRAPEBOX_DIR is set (real Google/Bing SERPs), then Brave API (BROS_BRAVE_API_KEY/BRAVE_API_KEY), SearXNG, DuckDuckGo, and Wikipedia as fallbacks. Use for research, then web_fetch promising URLs for full content.",
     parameters: {
       type: "object",
       properties: {
