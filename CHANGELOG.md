@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.39] — 2026-12-24
+
+### Changed
+
+- web_search: Brave API primary, DDG scrape + Wikipedia fallbacks
+
+
 ## [v0.6.38] — 2026-12-24
 
 ### Changed
