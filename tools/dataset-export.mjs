@@ -57,7 +57,7 @@ function buildTrajectory(events) {
     }
     messages.push({
       role: "assistant",
-      content: pending.content || null,
+      content: pending.content || "",
       tool_calls: pending.calls.map((c, i) => ({ id: `call_${i}`, type: "function", function: { name: c.name, arguments: c.args } })),
     });
     for (let i = 0; i < pending.calls.length; i++) {
