@@ -742,7 +742,7 @@ function makeCompleter(getProviderId: () => string) {
 const MEDIA_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "ico", "html", "htm", "pdf", "md", "markdown", "txt", "rtf", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp"]);
 const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", ".cache", ".turbo", "vendor", "target", "__pycache__", ".venv", "venv", ".idea", ".vscode", "out", "coverage"]);
 
-function fmtSize(n: number): string {
+function fmtFileSize(n: number): string {
   return n >= 1048576 ? (n / 1048576).toFixed(1) + "M" : n >= 1024 ? (n / 1024).toFixed(1) + "K" : n + "B";
 }
 
@@ -931,7 +931,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       if (!shown.length) console.log(C.dim(filt ? `no media/doc files match "${filt}"` : "no media or doc files in this workspace"));
       else {
         console.log(C.bold(` files (${all.length}${filt ? `, ${shown.length} match` : ", newest first"}):`));
-        for (const f of shown) console.log(`  ${fmtSize(f.s).padStart(8)}  ${f.p}`);
+        for (const f of shown) console.log(`  ${fmtFileSize(f.s).padStart(8)}  ${f.p}`);
         if (all.length > shown.length) console.log(C.dim(`  … ${all.length - shown.length} more — use /files <filter>`));
       }
       reprompt(); continue;
