@@ -3,6 +3,18 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.43] — 2026-12-24
+
+### Added
+
+- Add mcp_deactivate tool + mcp-servers skill
+
+### Changed
+
+- UTF-8/encoding hardening
+- Reply in the user's language
+
+
 ## [v0.6.42] — 2026-12-24
 
 ### Fixed
