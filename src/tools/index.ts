@@ -17,6 +17,8 @@ export interface ToolDef {
   execute: (args: any, ctx: ToolContext) => Promise<ToolResult>;
   /** Set on MCP-bridged tools: the config name of the server that owns them. */
   mcpServer?: string;
+  /** Deferred-loading group: the tool's schema stays out of prompts until the group (or the tool itself) is activated via load_tools. */
+  group?: string;
 }
 
 export interface ToolContext {
@@ -41,6 +43,8 @@ export interface ToolContext {
   signal?: AbortSignal;
   /** Whose "user" memory the memory tool reads/writes (defaults to resolveUserId()). */
   userId?: string;
+  /** Deferred tool groups/names activated this session via load_tools. */
+  loadedTools?: Set<string>;
 }
 
 export interface ToolResult {
@@ -512,6 +516,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "web_fetch",
+    group: "web",
     description: "Fetch a URL and return its text content (HTML stripped). Read-only.",
     parameters: {
       type: "object",
@@ -597,6 +602,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "web_search",
+    group: "web",
     description: "Search the web (DuckDuckGo). Returns result titles, URLs, and snippets. Read-only. Use for research, then web_fetch promising URLs for full content.",
     parameters: {
       type: "object",
@@ -624,6 +630,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "generate_image",
+    group: "media",
     description: "Generate an image from a text prompt using Pollinations (free, no API key). Saves the image into the workspace and returns its path. To display it in the chat, embed it in your reply as ![description](/api/file?path=<workspace-relative-path>). Takes ~10-60s.",
     parameters: {
       type: "object",
@@ -666,6 +673,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "apply_patch",
+    group: "services",
     description: "Apply a Codex-style patch to files in the workspace. Format:\n*** Begin Patch\n*** Add File: path\n+line\n*** Update File: path\n@@ optional context\n context_line\n-old_line\n+new_line\n*** Delete File: path\n*** Move to: newpath (after Update File)\n*** End Patch",
     parameters: {
       type: "object",
@@ -685,6 +693,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "connect_service",
+    group: "services",
     description: "Connect an external service via OAuth device flow (currently 'github'); shows the user a code to authorize.",
     parameters: {
       type: "object",
@@ -873,6 +882,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "spawn_agent",
+    group: "agents",
     description: "Delegate a self-contained subtask to a sub-agent with fresh context; returns its final report.",
     parameters: {
       type: "object",
@@ -892,6 +902,55 @@ export const TOOLS: ToolDef[] = [
     },
   },
 ];
+
+/** Doc string for load_tools, derived from the groups actually present in TOOLS. */
+function deferredGroupsDoc(): string {
+  const groups = new Map<string, string[]>();
+  for (const d of TOOLS) if (d.group) groups.set(d.group, [...(groups.get(d.group) ?? []), d.name]);
+  const parts = [...groups.entries()].map(([g, names]) => `${g} (${names.join(", ")})`);
+  return parts.length ? ` Deferred groups — call load_tools to expose them for the rest of this session: ${parts.join("; ")}.` : "";
+}
+
+/**
+ * Meta-tool that activates deferred tool groups (or individual deferred tools)
+ * for the rest of the session. Always visible — it is the router's entry point.
+ * Appended to TOOLS after the literal so its description can list real groups.
+ */
+const LOAD_TOOLS_DEF: ToolDef = {
+  name: "load_tools",
+  description: `Load deferred tools into the active toolset for the rest of this session. Deferred tool schemas are hidden until loaded, keeping prompts small.${deferredGroupsDoc()} Accepts group names or exact tool names. Already-loaded entries are reported, not duplicated.`,
+  parameters: {
+    type: "object",
+    properties: {
+      tools: { type: "array", items: { type: "string" }, description: "Group names (e.g. web, media) or exact tool names to expose" },
+    },
+    required: ["tools"],
+    additionalProperties: false,
+  },
+  async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+    const req = Array.isArray(args?.tools) ? args.tools.map(String).map((s: string) => s.trim()).filter(Boolean) : [];
+    if (!req.length) return { ok: false, output: "load_tools requires a non-empty tools array" };
+    const groups = new Map<string, string[]>();
+    for (const d of TOOLS) if (d.group) groups.set(d.group, [...(groups.get(d.group) ?? []), d.name]);
+    const loaded = (ctx.loadedTools ??= new Set<string>());
+    const lines: string[] = [];
+    for (const r of req) {
+      if (groups.has(r)) {
+        if (loaded.has(r)) lines.push(`${r}: already loaded`);
+        else { loaded.add(r); lines.push(`${r}: loaded — ${groups.get(r)!.join(", ")}`); }
+        continue;
+      }
+      const t = TOOLS.find((d) => d.name === r);
+      if (!t) return { ok: false, output: `Unknown tool or group: ${r}` };
+      if (!t.group) { lines.push(`${r}: always available`); continue; }
+      if (loaded.has(t.group)) lines.push(`${r}: already loaded (group ${t.group})`);
+      else if (loaded.has(r)) lines.push(`${r}: already loaded`);
+      else { loaded.add(r); lines.push(`${r}: loaded (from group ${t.group})`); }
+    }
+    return { ok: true, output: lines.join("\n") };
+  },
+};
+TOOLS.push(LOAD_TOOLS_DEF);
 
 /** Agent-facing MCP server management. Not part of TOOLS — injected only in act mode on the main agent. */
 export const MCP_MANAGE_TOOLS: ToolDef[] = [

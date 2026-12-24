@@ -54,6 +54,8 @@ export interface SessionState {
   mcpCtl?: ToolContext["mcp"];
   /** MCP servers whose tool schemas are exposed this session (lazy loading). */
   mcpActivated?: Set<string>;
+  /** Deferred tool groups/names activated via load_tools this session. */
+  loadedTools?: Set<string>;
   /** JSONL run-log file for this session (created on first turn). */
   logFile?: string;
 }
@@ -127,7 +129,11 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
 
   const allDefs = () => session.mode === "plan"
     ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
-    : [...TOOLS, ...MCP_MANAGE_TOOLS, ...visibleMcpDefs(session)];
+    : [
+        ...TOOLS.filter((d) => !d.group || session.loadedTools?.has(d.group) || session.loadedTools?.has(d.name)),
+        ...MCP_MANAGE_TOOLS,
+        ...visibleMcpDefs(session),
+      ];
 
   // Incremental persistence: the session is saved as the turn progresses
   // (at most once per 3s), so a connection drop or crash mid-turn loses at
@@ -195,6 +201,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
       todos: session.todos,
       mcp: session.mcpCtl,
       userId,
+      loadedTools: (session.loadedTools ??= new Set<string>()),
       subagent: async (sp: string, readOnly: boolean) => {
         const childDefs = readOnly
           ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))

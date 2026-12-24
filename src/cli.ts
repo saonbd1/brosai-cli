@@ -596,6 +596,7 @@ interface Session {
   mcpDefs?: ToolDef[];
   mcpCtl?: ToolContext["mcp"];
   mcpActivated?: Set<string>;
+  loadedTools?: Set<string>;
   pendingImages?: string[];
 }
 
