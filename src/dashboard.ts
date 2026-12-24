@@ -522,7 +522,7 @@ export const DASHBOARD_HTML = `<!doctype html>
   </div>
 
   <script>
-    const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+    const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const $=id=>document.getElementById(id);
     const messages=$('messages'),empty=$('empty'),input=$('input');
     const EMPTY_HTML=empty.innerHTML;

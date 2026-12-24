@@ -220,7 +220,11 @@ export async function runShell(command: string, cwd: string, timeoutMs: number, 
   const useLogin = process.env.BROSAI_LOGIN_SHELL === "1";
   const useBash = isWin && !!gitBash;
   const shell = isWin ? (useBash ? gitBash! : "cmd.exe") : "/bin/bash";
-  const args = isWin ? (useBash ? ["-c", command] : ["/d", "/s", "/c", command]) : [useLogin ? "-lc" : "-c", command];
+  // cmd.exe pipes emit the OEM/ANSI codepage, not UTF-8 — switch the console to
+  // 65001 first so non-ASCII output (localized errors, unicode filenames) decodes correctly.
+  const args = isWin
+    ? (useBash ? ["-c", command] : ["/d", "/s", "/c", `chcp 65001>nul & ${command}`])
+    : [useLogin ? "-lc" : "-c", command];
 
   return await new Promise<ShellResult>((resolve) => {
     const child = spawn(shell, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !isWin, windowsHide: true });

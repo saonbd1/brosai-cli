@@ -118,7 +118,7 @@ function renderTs(){
 if(SITEKEY)loadTs();
 
 // Helper: escape HTML
-function esc(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function esc(t){return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
 
 // Helper: simple markdown-like formatting
 function md(t){var e=esc(t),p=e.split("\`"),o="";for(var i=0;i<p.length;i++){o+=i%2?"<code>"+p[i]+"</code>":p[i]}return o.replace(/\\n/g,"<br>")}
