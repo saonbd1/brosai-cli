@@ -3,6 +3,16 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.36] — 2026-12-24
+
+### Changed
+
+- fix(widget): repair truncated template + syntax errors from 609b3c9
+- Improve chat widget: minimized state + mobile responsiveness
+- web: no-store cache header on dashboard page
+- release.sh: auto-generate CHANGELOG section from commit subjects
+
+
 ## [v0.6.35] — 2026-12-23
 
 ### Added
