@@ -802,6 +802,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('attach').onclick=()=>$('file').click();
     $('file').onchange=async()=>{const files=[...$('file').files];$('file').value='';for(const f of files){if(f.size>8*1024*1024){addError(f.name+': over 8MB');continue}const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(f)});const r=await api('/api/image',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data,name:f.name})});if(r.error){addError(r.error);continue}pendingImages=r.count;const c=document.createElement('span');c.className='img-chip';c.textContent=f.name+' ('+r.count+')';$('imgChips').appendChild(c)}};
     /* approvals */
+    let lastApprovalHtml=null;
     async function pollApprovals(){try{
       const [a,q]=await Promise.all([api('/api/approvals'),api('/api/questions')]);
       window._qopts=window._qopts||{};
@@ -811,7 +812,10 @@ export const DASHBOARD_HTML = `<!doctype html>
         return \`<div class="approval question-card" data-qid="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.6-3 4"/><circle cx="12" cy="17.6" r=".4" fill="currentColor"/></svg>Agent asks<span class="m">question</span></div><div class="question-text">\${esc(x.question)}</div>\${opts?\`<div class="qopts">\${opts}</div>\`:''}<div class="question-input"><input class="qtext" placeholder="Type your answer…" maxlength="4000"><button data-qsend="1">Send</button><button class="danger" data-qskip="1">Skip</button></div></div>\`;
       }).join('');
       const aCards=(a||[]).map(x=>\`<div class="approval" data-id="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4 19.4 7v6c0 4-3.2 6.6-7.4 7.6C7.8 19.6 4.6 17 4.6 13V7Z"></path><path d="M9.2 12.2 11.4 14.4 15 10.6"></path></svg>Approval required<span class="m">\${esc(x.command||x.tool||'shell')}</span></div><pre class="approval-command mono">\${esc(x.cmd)}</pre><div class="approval-actions"><button data-ok="1" data-all="0">Once</button><button class="warn" data-ok="1" data-all="1">All session</button><button class="danger" data-ok="0" data-all="0">Deny</button></div></div>\`).join('');
-      $('approvalStack').innerHTML=qCards+aCards;
+      const html=qCards+aCards;
+      // Skip the rebuild when nothing changed — innerHTML wipes the question
+      // input's value and focus on every 1s poll otherwise.
+      if(html!==lastApprovalHtml){lastApprovalHtml=html;$('approvalStack').innerHTML=html}
     }catch{}}
     $('approvalStack').onclick=async e=>{
       const qb=e.target.closest('[data-qopt],[data-qsend],[data-qskip]');
