@@ -12,6 +12,9 @@ command -v gh  >/dev/null || { echo "gh required (github cli, authenticated)"; e
 
 cd "$(dirname "$0")"
 
+echo "==> checking embedded modules"
+node tools/check-embeds.mjs || { echo "embedded module check failed — fix before releasing"; exit 1; }
+
 echo "==> bumping VERSION to $VER"
 sed -i "s/^export const VERSION = \".*\";/export const VERSION = \"$VER\";/" src/update.ts
 grep -q "VERSION = \"$VER\"" src/update.ts || { echo "failed to bump VERSION"; exit 1; }
