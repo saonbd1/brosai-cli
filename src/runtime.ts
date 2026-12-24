@@ -177,6 +177,19 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
   session.history.push({ role: "user", content: prompt, images: opts.images?.length ? opts.images : undefined });
   persist(true);
 
+  // Deferred-tool pre-activation: obvious intents in the prompt seed the
+  // matching group so the model doesn't have to discover load_tools first.
+  // Conservative patterns — a false positive only costs one group's schemas.
+  const PRELOAD: [RegExp, string][] = [
+    [/https?:\/\/|www\.|\bweb search\b|\bsearch the web\b|\binternet\b|\blatest news\b|\bcurrent events\b/i, "web"],
+    [/\b(?:generate|create|make|draw|design|logo|icon|illustration|wallpaper)\b[^.\n]{0,50}\b(?:image|picture|art|diagram|poster|avatar)/i, "media"],
+    [/\bimage\b[^.\n]{0,30}\b(?:of|for|showing|depicting)/i, "media"],
+    [/\bsub-?agents?\b|\bspawn\b|\bdelegate\b|\bparallel agents?\b/i, "agents"],
+    [/\bconnect\b[^.\n]{0,40}\b(?:account|service|github|app|integration|oauth)/i, "services"],
+    [/\.(?:patch|diff)\b/i, "services"],
+  ];
+  for (const [re, g] of PRELOAD) if (re.test(prompt)) (session.loadedTools ??= new Set<string>()).add(g);
+
   let result;
   try {
     result = await runAgent(prompt, {

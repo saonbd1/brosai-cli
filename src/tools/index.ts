@@ -903,12 +903,17 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
+function oneLiner(d: string): string {
+  const s = d.split(/[.\n]/)[0].trim();
+  return s.length > 90 ? s.slice(0, 87) + "…" : s;
+}
+
 /** Doc string for load_tools, derived from the groups actually present in TOOLS. */
 function deferredGroupsDoc(): string {
   const groups = new Map<string, string[]>();
-  for (const d of TOOLS) if (d.group) groups.set(d.group, [...(groups.get(d.group) ?? []), d.name]);
-  const parts = [...groups.entries()].map(([g, names]) => `${g} (${names.join(", ")})`);
-  return parts.length ? ` Deferred groups — call load_tools to expose them for the rest of this session: ${parts.join("; ")}.` : "";
+  for (const d of TOOLS) if (d.group) groups.set(d.group, [...(groups.get(d.group) ?? []), `${d.name}: ${oneLiner(d.description)}`]);
+  const parts = [...groups.entries()].map(([g, names]) => `${g} — ${names.join("; ")}`);
+  return parts.length ? ` Available: ${parts.join(" | ")}.` : "";
 }
 
 /**
