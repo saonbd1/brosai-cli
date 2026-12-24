@@ -3,6 +3,15 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.46] — 2026-12-24
+
+### Changed
+
+- Improve parallel tool execution
+- Bump dashboard body text size
+- Files page: show only media and documents
+
+
 ## [v0.6.45] — 2026-12-24
 
 ### Added
