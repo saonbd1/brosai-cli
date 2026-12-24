@@ -453,6 +453,10 @@
           <button class="wide" id="mcpManage">Manage servers</button>
         </div>
         <div class="sect">
+          <div class="sect-h"><span>Tool stats</span><em id="toolStatCount">0</em></div>
+          <div id="toolStatsRail"></div>
+        </div>
+        <div class="sect">
           <div class="sect-h"><span>Skills</span><em id="skillCount">0</em></div>
           <div id="skillsRail"></div>
           <div class="skill-form">
@@ -575,6 +579,7 @@
         $('mcpList').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map((m,i)=>`<div class="drawer-row"${m.disabled?' style="opacity:.55"':''}><span><strong>${esc(m.name)}</strong>${m.disabled?' <span class="muted">(disabled)</span>':''}<br><span class="muted mono">${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span><span><button class="danger-btn" data-tg="${i}" style="margin-right:6px">${m.disabled?'Enable':'Disable'}</button><button class="danger-btn" data-rm="${i}">Remove</button></span></div>`).join(''):'<div class="muted">No MCP servers configured</div>';
         $('mcpRail').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map(m=>`<button class="item" title="Manage ${esc(m.name)}"><span class="d"></span><span class="txt"><span class="nm">${esc(m.name)}</span><span class="sub">${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span></button>`).join(''):'<div class="empty-note">No servers connected</div>';
         renderConn(s);
+        api('/api/toolstats').then(r=>{if(!r.error)renderToolStats(r.tools||[])}).catch(()=>{});
       }catch{$('connection').style.background='var(--red)'}
     }
     function renderConn(s){
@@ -587,6 +592,15 @@
       $('connSignOut').onclick=async()=>{await api('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});location.reload()};
       $('connProviders').querySelectorAll('[data-cfgp]').forEach(b=>b.onclick=()=>{closeSheets();$('pProvider').value=b.dataset.cfgp;fillProv();$('provDrawer').classList.remove('hidden')});
       $('connMcp').addEventListener('click',async e=>{const tg=e.target.closest('[data-ctg]');if(tg){const name=ms[Number(tg.dataset.ctg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-crm]');if(!b)return;const name=ms[Number(b.dataset.crm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
+    }
+    function renderToolStats(tools){
+      setText('toolStatCount',tools.length);
+      $('toolStatsRail').innerHTML=tools.length?tools.slice(0,8).map(t=>{
+        const ms=t.avgMs>=1000?(t.avgMs/1000).toFixed(1)+'s':t.avgMs+'ms';
+        const err=t.errors?` <span class="muted">· ${t.errors} err</span>`:'';
+        const flag=t.slow?' <span style="color:var(--red)">slow</span>':'';
+        return `<div class="item" title="${t.count} calls · max ${t.maxMs}ms"><span class="txt"><span class="nm">${esc(t.name)}${flag}</span><span class="sub">${t.count}× · avg ${ms}${err}</span></span></div>`;
+      }).join(''):'<div class="empty-note">No tool calls recorded yet</div>';
     }
     function setMode(mode){
       document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));

@@ -4,6 +4,7 @@ import { extname, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { VERSION } from "./update.ts";
 import { loadSession } from "./session.ts";
+import { toolStats } from "./toolstats.ts";
 import {
   adminAuthEnabled, validAdminToken, clearSessionCookie,
   handleGoogleStart, handleGoogleCallback, LOGIN_HTML,
@@ -259,6 +260,9 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const q = questions.find((x) => x.id === id);
         if (q) { questions.splice(questions.indexOf(q), 1); q.resolve(skip ? null : String(answer ?? "").slice(0, 4000) || null); }
         return json(200, { ok: true });
+      }
+      if (req.method === "GET" && url.pathname === "/api/toolstats") {
+        return json(200, { tools: toolStats(20) });
       }
       if (req.method === "GET" && url.pathname === "/api/state") {
         const auth = localHost ? "local" : validAdminToken(cookieVal("brosai_admin")) ? "google" : "token";

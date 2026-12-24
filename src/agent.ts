@@ -2,6 +2,7 @@ import { chatStream, type ChatMessage, type ToolSpec } from "./providers/index.t
 import { compactHistory, estimateTokens, pruneOldToolOutputs } from "./compact.ts";
 import { runTool, toolSpecs, TOOLS, type ToolContext, type ToolDef, type ToolResult } from "./tools/index.ts";
 import { recordStep, stepEstimate } from "./perf.ts";
+import { recordToolCall } from "./toolstats.ts";
 import type { ResolvedProvider } from "./secrets.ts";
 
 export interface AgentEvents {
@@ -191,9 +192,20 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
       if (parallelSafe(toolCalls[i])) while (j < toolCalls.length && j - i < MAX_PARALLEL && parallelSafe(toolCalls[j])) j++;
       const batch = toolCalls.slice(i, j);
       for (const tc of batch) opts.events?.onToolStart?.(tc.name, tc.arguments);
+      const timed = async (tc: { id: string; name: string; arguments: string }) => {
+        const t0 = Date.now();
+        try {
+          const r = await runTool(tc.name, tc.arguments, ctx);
+          recordToolCall(tc.name, Date.now() - t0, r.ok);
+          return r;
+        } catch (e) {
+          recordToolCall(tc.name, Date.now() - t0, false);
+          throw e;
+        }
+      };
       const results = batch.length === 1
-        ? [await runTool(batch[0].name, batch[0].arguments, ctx)]
-        : await Promise.all(batch.map((tc) => runTool(tc.name, tc.arguments, ctx)));
+        ? [await timed(batch[0])]
+        : await Promise.all(batch.map(timed));
       batch.forEach((tc, k) => {
         opts.events?.onToolEnd?.(tc.name, results[k]);
         pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: results[k].output });
