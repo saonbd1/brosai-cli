@@ -3,6 +3,16 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.37] — 2026-12-24
+
+### Changed
+
+- Tool-call monitoring: per-tool duration/error stats + dashboard panel
+- Report prompt-cache hits on OpenAI-compatible providers
+- Deferred tool loading: load_tools meta-tool + grouped schemas
+- release.sh: verify embedded modules parse before building
+
+
 ## [v0.6.36] — 2026-12-24
 
 ### Changed
