@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.40] — 2026-12-24
+
+### Changed
+
+- web_search: Scrapebox + SearXNG backends in provider chain
+- Tool audit: platform-aware shell docs + weekly usage report
+
+
 ## [v0.6.39] — 2026-12-24
 
 ### Changed
