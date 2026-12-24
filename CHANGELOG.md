@@ -3,6 +3,17 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.45] — 2026-12-24
+
+### Added
+
+- Add Files page: workspace browser with image/doc preview
+
+### Changed
+
+- Render workspace images/files in chat; prompt model to embed them
+
+
 ## [v0.6.44] — 2026-12-24
 
 ### Changed
