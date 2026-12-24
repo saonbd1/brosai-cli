@@ -3,6 +3,18 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.49] — 2026-12-24
+
+### Added
+
+- Add colab-gptoss provider def + Colab serve guide
+- Add ShareGPT converter and Kaggle QLoRA training notebook
+
+### Changed
+
+- Context-window auto-detection + fine-tuning dataset exporter
+
+
 ## [v0.6.48] — 2026-12-24
 
 ### Fixed
