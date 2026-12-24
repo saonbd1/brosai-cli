@@ -190,6 +190,11 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
   ];
   for (const [re, g] of PRELOAD) if (re.test(prompt)) (session.loadedTools ??= new Set<string>()).add(g);
 
+  // Models have no clock: without this they answer "today"/"latest" queries with
+  // their training-cutoff year (e.g. searching "June 2025" in late 2026).
+  const now = new Date();
+  const dateLine = `\n\nCurrent date/time: ${now.toLocaleString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" })} (${now.toISOString()}). Resolve "today", "latest", "recent", dates and years from this — never assume the current year.`;
+
   let result;
   try {
     result = await runAgent(prompt, {
@@ -198,7 +203,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     // session.history already ends with this prompt; runAgent appends it
     // itself, so pass the history without it to avoid a duplicate user message.
     history: session.history.slice(0, -1),
-    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd) + memoryPrompt,
+    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd) + memoryPrompt + dateLine,
     toolDefs: allDefs,
     maxSteps: opts.maxSteps ?? 100,
     contextWindow,
@@ -221,7 +226,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
           : TOOLS.filter((d) => d.name !== "spawn_agent");
         const childOpts = {
           cwd: session.cwd,
-          systemPrompt: (readOnly ? SUBAGENT_EXPLORE_PROMPT : SUBAGENT_ACT_PROMPT) + memoryPrompt,
+          systemPrompt: (readOnly ? SUBAGENT_EXPLORE_PROMPT : SUBAGENT_ACT_PROMPT) + memoryPrompt + dateLine,
           toolDefs: childDefs,
           maxSteps: 25,
           signal: opts.signal,

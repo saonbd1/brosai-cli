@@ -717,7 +717,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "web_search",
     group: "web",
-    description: "Search the web. Returns result titles, URLs, and snippets. Read-only. Uses a local Scrapebox install when BROS_SCRAPEBOX_DIR is set (real Google/Bing SERPs), then Brave API (BROS_BRAVE_API_KEY/BRAVE_API_KEY), SearXNG, DuckDuckGo, and Wikipedia as fallbacks. Use for research, then web_fetch promising URLs for full content.",
+    description: "Search the web. Returns result titles, URLs, and snippets. Read-only. Uses a local Scrapebox install when BROS_SCRAPEBOX_DIR is set (real Google/Bing SERPs), then Brave API (BROS_BRAVE_API_KEY/BRAVE_API_KEY), SearXNG, DuckDuckGo, and Wikipedia as fallbacks. Use for research, then web_fetch promising URLs for full content. For time-sensitive queries (news, schedules, latest, today) include the current date/year from the system prompt in the query.",
     parameters: {
       type: "object",
       properties: {
