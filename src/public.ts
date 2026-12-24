@@ -77,6 +77,13 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
   <span class="badge">public demo · chat-only</span>
   <span class="spacer"></span>
   <span class="who" id="who"></span>
+  <div class="widget-toggle" id="widgetToggle">
+    <button class="ghost" title="Minimize chat" aria-label="Minimize chat">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <path d="M8 12h8M12 8v8"/>
+      </svg>
+    </button>
+  </div>
   <button class="ghost hidden" id="setBtn" title="Settings">⚙</button>
   <button class="ghost" id="loginBtn">Sign in</button>
   <button class="ghost hidden" id="logoutBtn">Log out</button>
