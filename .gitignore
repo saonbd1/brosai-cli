@@ -3,3 +3,5 @@ brosai.exe
 dist/
 node_modules/
 *.log
+ds*.jsonl
+train*.jsonl

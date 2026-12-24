@@ -26,6 +26,7 @@ export const PROVIDERS: ProviderDef[] = [
   { id: "colibri", name: "Colibri (remote GPU)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
   { id: "vision", name: "Vision (Qwen3-VL)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
   { id: "coder", name: "Qwen3-Coder 30B", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
+  { id: "colab-gptoss", name: "gpt-oss-20b (Colab)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
 ];
 
 export function getProvider(id: string): ProviderDef | undefined {
