@@ -499,6 +499,10 @@ async function telegramCmd(args: string[]): Promise<void> {
       session.mcpActivated.add(name);
       return { ok: true, tools: defs.map((d) => ({ name: d.name, description: d.description.replace(/^\[MCP:[^\]]+\]\s*/, "") })) };
     },
+    deactivate: (name) => {
+      session.mcpActivated?.delete(name);
+      return { ok: true };
+    },
     add: async (name, cfg) => {
       try {
         addMcpServer(name, cfg);
@@ -1158,6 +1162,10 @@ async function main(): Promise<void> {
       session.mcpActivated ??= new Set();
       session.mcpActivated.add(name);
       return { ok: true, tools: defs.map((d) => ({ name: d.name, description: d.description.replace(/^\[MCP:[^\]]+\]\s*/, "") })) };
+    },
+    deactivate: (name) => {
+      session.mcpActivated?.delete(name);
+      return { ok: true };
     },
     add: async (name, cfg) => {
       try {

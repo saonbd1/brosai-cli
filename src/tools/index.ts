@@ -40,6 +40,8 @@ export interface ToolContext {
     remove(name: string): Promise<{ ok: boolean; error?: string }>;
     /** Expose a lazy server's tool defs for the rest of the session. */
     activate(name: string): { ok: boolean; error?: string; tools?: { name: string; description: string }[] };
+    /** Hide a previously activated server's tools again (frees prompt tokens). */
+    deactivate?(name: string): { ok: boolean; error?: string };
   };
   /** Aborts long-running tools (shell, fetch) when the user cancels. */
   signal?: AbortSignal;
@@ -1164,6 +1166,23 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
         ok: true,
         output: `Activated "${name}" — ${tools.length} tool(s) now available:\n${listing}${tools.length > 60 ? `\n…[${tools.length - 60} more]` : ""}`,
       };
+    },
+  },
+  {
+    name: "mcp_deactivate",
+    description: "Unload an MCP server's tools from the active toolset for the rest of this session — frees prompt tokens when a big server is no longer needed. The server stays configured; call mcp_activate to load it again. Does not affect small servers (<=12 tools) that are always loaded.",
+    parameters: {
+      type: "object",
+      properties: { server: { type: "string", description: "MCP server name, exactly as shown by mcp_list" } },
+      required: ["server"],
+      additionalProperties: false,
+    },
+    async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      if (!ctx.mcp?.deactivate) return { ok: false, output: "MCP deactivation is not available in this context" };
+      const name = String(args.server ?? "").trim();
+      if (!name) return { ok: false, output: "mcp_deactivate requires a server name" };
+      const r = ctx.mcp.deactivate(name);
+      return r.ok ? { ok: true, output: `Deactivated "${name}" — its tools are unloaded for this session (mcp_activate to reload)` } : { ok: false, output: r.error ?? "failed to deactivate" };
     },
   },
 ];
