@@ -482,11 +482,8 @@ export const DASHBOARD_HTML = `<!doctype html>
     <div class="drawer-head"><strong>MCP servers</strong><button class="icon-btn" id="mcpClose">Close</button></div>
     <div id="mcpList"></div>
     <div class="mcp-form">
-      <label>Name</label><input id="mName" placeholder="github">
-      <label>Transport</label><select id="mType"><option value="stdio">stdio</option><option value="http">HTTP</option></select>
-      <label id="mCmdLabel">Command</label><input id="mCmd" placeholder="npx -y package">
-      <label class="hidden" id="mUrlLabel">URL</label><input class="hidden" id="mUrl" placeholder="https://example.com/mcp">
-      <label>Env / Headers</label><textarea id="mEnv" placeholder='{"KEY":"value"}'></textarea>
+      <label>Name</label><input id="mName" placeholder="auto">
+      <label>Config</label><textarea id="mCfg" rows="4" placeholder='Paste the server config from its docs, e.g. {"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"…"}} or {"url":"https://…/mcp","headers":{…}} — or just a command like: npx -y @modelcontextprotocol/server-fetch'></textarea>
       <span></span><div><button class="icon-btn" id="mAdd">Connect</button> <span class="muted" id="mMsg"></span></div>
     </div>
   </div>
@@ -831,8 +828,40 @@ export const DASHBOARD_HTML = `<!doctype html>
     const openMcp=()=>{closeSheets();$('mcpDrawer').classList.remove('hidden')};
     $('mcpToggle').onclick=openMcp;$('mcpManage').onclick=openMcp;$('mcpRail').onclick=openMcp;
     $('mcpClose').onclick=()=>$('mcpDrawer').classList.add('hidden');
-    $('mType').onchange=e=>{const http=e.target.value==='http';$('mCmd').classList.toggle('hidden',http);$('mCmdLabel').classList.toggle('hidden',http);$('mUrl').classList.toggle('hidden',!http);$('mUrlLabel').classList.toggle('hidden',!http)};
-    $('mAdd').onclick=async()=>{const type=$('mType').value,name=$('mName').value.trim(),raw=$('mEnv').value.trim();let kv={};if(raw){try{kv=JSON.parse(raw)}catch{$('mMsg').textContent='bad JSON';return}}const body={name,transport:type};if(type==='http'){body.url=$('mUrl').value.trim();body.headers=kv}else{const p=$('mCmd').value.trim().split(/\\s+/).filter(Boolean);body.command=p.shift();body.args=p;body.env=kv}const r=await api('/api/mcp/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});$('mMsg').textContent=r.error||r.warning||'Connected';getState()};
+    /* Accepts: {"command":..,"args":[..],"env":{..}}, {"url":..,"headers":{..}},
+       wrapped forms {"mcpServers":{"name":{..}}} / {"name":{..}}, or a bare command line. */
+    function parseMcpCfg(raw){
+      raw=(raw||'').trim();if(!raw)return{error:'paste a config or command'};
+      if(raw.startsWith('{')){
+        let cfg;try{cfg=JSON.parse(raw)}catch{return{error:'bad JSON — check quotes/braces'}}
+        if(cfg&&typeof cfg==='object'){
+          let wrapped=null;
+          if(cfg.mcpServers&&typeof cfg.mcpServers==='object'){const ks=Object.keys(cfg.mcpServers);if(ks.length===1){wrapped=ks[0];cfg=cfg.mcpServers[ks[0]]}}
+          else if(!cfg.command&&!cfg.url){const ks=Object.keys(cfg).filter(k=>cfg[k]&&typeof cfg[k]==='object'&&!Array.isArray(cfg[k]));if(ks.length===1){wrapped=ks[0];cfg=cfg[ks[0]]}}
+          if(!cfg||typeof cfg!=='object'||Array.isArray(cfg))return{error:'could not find a server config inside the JSON'};
+          return{cfg,name:wrapped};
+        }
+        return{error:'config must be a JSON object'};
+      }
+      const p=raw.split(/\\s+/).filter(Boolean);
+      return{cfg:{command:p.shift(),args:p}};
+    }
+    function guessMcpName(body,cfg){
+      if(body.name)return body.name;
+      if(cfg.url){try{return new URL(cfg.url).hostname.replace(/^www\\./,'').split('.')[0]}catch{}}
+      const pkg=(cfg.args||[]).filter(a=>/^[a-z@]/i.test(a)).pop()||cfg.command||'';
+      const base=pkg.split('/').pop().replace(/^@/,'').replace(/[^a-z0-9-]+/gi,'-').replace(/^-+|-+$/g,'').toLowerCase();
+      return base||'mcp';
+    }
+    $('mAdd').onclick=async()=>{
+      const p=parseMcpCfg($('mCfg').value);
+      if(p.error){$('mMsg').textContent=p.error;return}
+      const cfg=p.cfg,name=guessMcpName({name:$('mName').value.trim()||p.name},cfg);
+      const body={name};
+      if(cfg.url){body.transport='http';body.url=cfg.url;body.headers=cfg.headers||cfg.env}
+      else{if(!cfg.command){$('mMsg').textContent='need "command" or "url" in the config';return}body.command=cfg.command;body.args=cfg.args||[];body.env=cfg.env}
+      const r=await api('/api/mcp/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+      $('mMsg').textContent=r.error||(r.ok?'Connected: '+name:'')||'Connected';if(r.ok)$('mCfg').value='';getState()};
     $('mcpList').addEventListener('click',async e=>{const tg=e.target.closest('[data-tg]');if(tg){const s=await api('/api/state');const name=s.mcp?.[Number(tg.dataset.tg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-rm]');if(!b)return;const s=await api('/api/state');const name=s.mcp?.[Number(b.dataset.rm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
     /* provider settings */
     const fillProv=()=>{const id=$('pProvider').value,p=providers.find(x=>x.id===id);$('pName').value=p?.name||'';$('pModel').value=p?.model||'';$('pMsg').textContent=''};
