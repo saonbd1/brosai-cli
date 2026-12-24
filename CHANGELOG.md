@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.44] — 2026-12-24
+
+### Changed
+
+- Dedicated MCP management page in dashboard
+- Bump dashboard body text size and contrast
+
+
 ## [v0.6.43] — 2026-12-24
 
 ### Added
