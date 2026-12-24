@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.41] — 2026-12-24
+
+### Changed
+
+- Inject current date/time into system prompt
+- run_command: auto-retry Unix syntax via Git Bash on Windows
+
+
 ## [v0.6.40] — 2026-12-24
 
 ### Changed
