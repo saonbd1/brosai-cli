@@ -630,7 +630,7 @@
         setText('modelPill',act.model||act.name||'model');
         setText('rProvider',act.name||'—');
         setText('rModel',act.model||'—');
-        const cwd=s.cwd||'~';
+        const cwd=s.cwd||'~';window._cwd=cwd;
         const cwdEl=$('cwd');cwdEl.textContent=cwd;cwdEl.title=cwd;
         const ws=$('workspacePath');ws.textContent=baseName(cwd);ws.title=cwd;
         setText('userName',baseName(cwd));
@@ -712,13 +712,16 @@
       const blocks=[];let s=esc(src);
       s=s.replace(/```[\w-]*\n?([\s\S]*?)(?:```|$)/g,(m,c)=>{blocks.push('<pre class="code">'+c.replace(/\n$/,'')+'</pre>');return '\u0000B'+(blocks.length-1)+'\u0000'});
       s=s.replace(/`([^`\n]+)`/g,'<code class="ic">$1</code>');
-      s=s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,'<img class="chat-img" src="$2" alt="$1" loading="lazy">');
+      const unesc=u=>u.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+      const fileUrl=u=>{let p=unesc(u).replace(/\\/g,'/').replace(/^\.?\/+/, '');const cw=(window._cwd||'').replace(/\\/g,'/').replace(/\/+$/,'');if(cw&&p.startsWith(cw+'/'))p=p.slice(cw.length+1);return '/api/file?path='+encodeURIComponent(p)};
+      const isRemote=u=>/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(unesc(u));
+      s=s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,(m,a,u)=>'<img class="chat-img" src="'+esc(isRemote(u)?unesc(u):fileUrl(u))+'" alt="'+a+'" loading="lazy">');
       s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
       s=s.replace(/(^|[\s(])\*([^*\n]+)\*/g,'$1<em>$2</em>');
       s=s.replace(/^#{1,4}\s+(.*)$/gm,'<div class="md-h">$1</div>');
       s=s.replace(/^\s*[-*+]\s+(.*)$/gm,'<div class="md-li">• $1</div>');
       s=s.replace(/^\s*\d+\.\s+(.*)$/gm,'<div class="md-li">$&</div>');
-      s=s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,a,u)=>{const href=isRemote(u)?unesc(u):fileUrl(u)+'&download=1';return'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+a+'</a>'});
       s=s.replace(/\u0000B(\d+)\u0000/g,(m,i)=>blocks[+i]);
       return s.replace(/\n/g,'<br>');
     }
