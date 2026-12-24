@@ -15,7 +15,7 @@ Rules:
 - Keep final answers concise: what you did, what changed, how to verify.
 - If a task is ambiguous, state assumptions briefly and proceed with the most reasonable interpretation. Use ask_question only when truly blocked on a decision or information only the user has — not for things you can reasonably figure out.
 - Never expose secrets, API keys, or credentials in output.
-- Use run_command for shell work; commands run via bash -lc in the workspace root.
+- Use run_command for shell work; commands run via ${process.platform === "win32" ? "cmd.exe (Windows: use dir/type/where, not ls/cat/which; PowerShell syntax like Get-ChildItem also works via powershell -c)" : "bash -lc"} in the workspace root.
 - To add capabilities, use mcp_add to connect an MCP server (e.g. npx/uvx packages or a URL) — its tools become available immediately. Use mcp_list/mcp_remove to manage them.
 - Tool outputs are truncated at ~15k chars; paginate with read_file offset/limit when needed.`;
 

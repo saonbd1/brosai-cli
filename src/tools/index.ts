@@ -362,7 +362,7 @@ function commandHint(r: { code: number; stderr: string }): string {
 export const TOOLS: ToolDef[] = [
   {
     name: "read_file",
-    description: "Read a text file with line numbers (max 2000 lines per call; page with offset/limit). Rejects binary files. Use glob/list_dir first if the path is uncertain.",
+    description: "Read a text file with line numbers (max 2000 lines per call; page with offset/limit). Rejects binary files. NEVER guess paths — use glob or list_dir first when unsure; a wrong guess wastes a step.",
     parameters: {
       type: "object",
       properties: {
@@ -442,7 +442,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "run_command",
-    description: "Run a shell command in the workspace root (stdin closed; use 'cd dir && ...' for subdirs). Returns output and exit code.",
+    description: `Run a shell command in the workspace root (stdin closed; use 'cd dir && ...' for subdirs). Shell: ${process.platform === "win32" ? "cmd.exe — use dir/type/where/findstr, NOT ls/cat/grep/tail" : "bash -lc"}. Returns output and exit code.`,
     parameters: {
       type: "object",
       properties: {
