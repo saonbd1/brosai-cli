@@ -18,10 +18,11 @@ function renderInline(line: string): string {
   return parts.map((part, i) => {
     if (i % 2 === 1) return `${A.cyan}\`${part.slice(1, -1)}\`${A.reset}`;
     return part
+      .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, `${A.dim}[img: $1] ($2)${A.reset}`)
       .replace(/\*\*([^*\n]+)\*\*/g, `${A.bold}$1${A.reset}`)
       .replace(/__([^_\n]+)__/g, `${A.bold}$1${A.reset}`)
       .replace(/(^|\W)\*([^*\n]+)\*/g, `$1${A.italic}$2${A.reset}`)
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, `$1 ${A.dim}($2)${A.reset}`)
+      .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, `$1 ${A.dim}($2)${A.reset}`)
       .replace(/~~([^~\n]+)~~/g, `${A.dim}$1${A.reset}`);
   }).join("");
 }

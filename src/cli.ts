@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline";
 import { spawn } from "node:child_process";
-import { resolve } from "node:path";
-import { readFileSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import type { AgentEvents } from "./agent.ts";
 import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
 import { loadMemoryPrompt, memorySummary, resolveUserId, startMemoryGitSync } from "./memory.ts";
@@ -165,7 +165,7 @@ ${C.bold("Flags:")}
 ${C.bold("Providers:")} ${PROVIDERS.map((p) => p.id).join(", ")}
 ${C.bold("Env vars:")} BROSAI_PROVIDER, BROSAI_MODEL, BROSAI_API_KEY, BROS_DIR, BROS_CONFIG_PATH, BROS_WEB_TOKEN, BROS_NO_BROWSER
 
-${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /allow  /memory  /sessions  /cost  /diff  /undo  /checkpoints  /clear  /help  /exit
+${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /allow  /memory  /sessions  /resume  /files  /export  /cost  /diff  /undo  /checkpoints  /clear  /help  /exit
 
 ${C.dim("Security defaults protect you — approvals, workspace sandbox, log redaction. You can loosen them (trusted mode, allow patterns, -y) if you understand the risks; that's your call, not a bug.")}`);
 }
@@ -623,16 +623,25 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
     };
   }
   const md = new MarkdownRenderer();
+  const toolStart = new Map<string, number[]>();
   return {
     onText: (d: string) => process.stdout.write(raw ? d : md.push(d)),
     onToolStart: (name: string, args: string) => {
       if (!raw) process.stdout.write(md.flush());
+      const q = toolStart.get(name) ?? [];
+      q.push(Date.now());
+      toolStart.set(name, q);
       let short = args;
       try { const p = JSON.parse(args); short = p.command ?? p.path ?? p.pattern ?? JSON.stringify(p).slice(0, 80); } catch {}
       console.log(`\n${C.dim("+")} ${C.cyan(name)} ${C.dim(String(short).slice(0, 120))}`);
     },
     onToolEnd: (name: string, result: any) => {
-      console.log(C.dim(`  |- ${result.ok ? "ok" : "failed"}`));
+      const q = toolStart.get(name);
+      const t0 = q?.length ? q.shift() : undefined;
+      const ms = t0 ? Date.now() - t0 : 0;
+      const first = (result.output ?? "").split("\n").map((l: string) => l.trim()).find(Boolean) ?? "";
+      const snippet = first ? ` · ${first.slice(0, 90)}` : "";
+      console.log(C.dim(`  |- ${result.ok ? "ok" : "failed"} · ${ms}ms${ms >= 1000 ? " (" + (ms / 1000).toFixed(1) + "s)" : ""}${snippet}`));
     },
     onUsage: () => {},
     onStatus: (s: string) => process.stdout.write(C.dim(`\n· ${s} ·\n`)),
@@ -730,12 +739,63 @@ function makeCompleter(getProviderId: () => string) {
   };
 }
 
+const MEDIA_EXT = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif", "ico", "html", "htm", "pdf", "md", "markdown", "txt", "rtf", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp"]);
+const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", ".cache", ".turbo", "vendor", "target", "__pycache__", ".venv", "venv", ".idea", ".vscode", "out", "coverage"]);
+
+function fmtSize(n: number): string {
+  return n >= 1048576 ? (n / 1048576).toFixed(1) + "M" : n >= 1024 ? (n / 1024).toFixed(1) + "K" : n + "B";
+}
+
+function listMediaFiles(cwd: string): { p: string; s: number; m: number }[] {
+  const out: { p: string; s: number; m: number }[] = [];
+  const walk = (dir: string, depth: number) => {
+    if (depth > 10 || out.length >= 5000) return;
+    let ents: ReturnType<typeof readdirSync>;
+    try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (out.length >= 5000) return;
+      const abs = join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".git")) walk(abs, depth + 1); continue; }
+      if (!e.isFile()) continue;
+      const ext = e.name.includes(".") ? e.name.split(".").pop()!.toLowerCase() : "";
+      if (!MEDIA_EXT.has(ext)) continue;
+      try { const st = statSync(abs); out.push({ p: relative(cwd, abs).split(sep).join("/"), s: st.size, m: Math.round(st.mtimeMs) }); } catch {}
+    }
+  };
+  walk(cwd, 0);
+  out.sort((a, b) => b.m - a.m);
+  return out;
+}
+
 async function repl(session: Session, opts: CliOpts): Promise<void> {
   // One-shot -i/--image flags become pending attachments for the first prompt.
   if (opts.images?.length) { session.pendingImages = [...(session.pendingImages ?? []), ...opts.images]; opts.images = undefined; }
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: C.green("brosai> "), completer: makeCompleter(() => session.provider.def.id) });
   activeRepl = rl;
   const reprompt = () => { if (!rl.closed) rl.prompt(); };
+  const statusLine = () => {
+    const histTok = estimateTokens(session.history);
+    const ctx = opts.contextWindow > 0
+      ? `ctx ~${(histTok / 1000).toFixed(1)}k/${(opts.contextWindow / 1000).toFixed(0)}k (${Math.min(999, Math.round((histTok / opts.contextWindow) * 100))}%)`
+      : "ctx —";
+    return C.dim(`· ${session.provider.model} · ${opts.mode} · ${ctx} · ${formatCost(session.costUsd)} · ${session.steps} steps`);
+  };
+  const resumeSession = async (file: string) => {
+    const saved = loadSession(file);
+    if (!saved) { console.log(C.red(`session not found: ${file}`)); return; }
+    session.history = saved.history;
+    session.sessionFile = file;
+    session.todos = [];
+    if (!saved.provider || saved.provider === session.provider.def.id) {
+      try { session.provider = { ...session.provider, model: saved.model }; syncContextWindow(opts, session.provider); } catch {}
+    }
+    console.log(C.green(`resumed ${file} — ${saved.history.length} messages`));
+  };
+  if (process.stdout.isTTY) {
+    console.log(C.bold(`brosai ${VERSION}`) + C.dim(` · ${session.provider.def.name}/${session.provider.model} · ${opts.mode} · ${opts.cwd}`));
+    console.log(C.dim("/help for commands · /exit to quit"));
+    console.log(statusLine());
+  }
 
   type Picker = { title: string; options: string[]; allowCustom?: boolean; onPick: (sel: string) => void | Promise<void> };
   let picker: Picker | null = null;
@@ -818,7 +878,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       console.log(`  ${i + 1}) ${p.id.padEnd(12)} ${name.padEnd(26)} key: ${keyStatus(p.id)}${mark}`);
     });
     console.log(C.dim("Enter a number or provider id. 'custom' = any OpenAI-compatible endpoint."));
-    picker = { title: "provider", options: PROVIDERS.map((p) => p.id), allowCustom: false, onPick: selectProvider };
+    picker = { title: "provider", options: PROVIDERS.map((p) => p.id), allowCustom: false, onPick: async (id) => { await selectProvider(id); console.log(statusLine()); } };
   };
 
   reprompt();
@@ -852,6 +912,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       const id = input.split(/\s+/)[1];
       if (!id) { showProviderPicker(); reprompt(); continue; }
       await selectProvider(id);
+      console.log(statusLine());
       reprompt(); continue;
     }
     if (input === "/model" || input.startsWith("/model ")) {
@@ -860,6 +921,43 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       session.provider = { ...session.provider, model: m }; syncContextWindow(opts, session.provider);
       saveProviderSettings(session.provider.def.id, { ...readConfig().providers[session.provider.def.id]?.settings, model: m }, { setLastUsed: false });
       console.log(C.green(`model -> ${m}`));
+      console.log(statusLine());
+      reprompt(); continue;
+    }
+    if (input === "/files" || input.startsWith("/files ")) {
+      const filt = input.split(/\s+/).slice(1).join(" ").toLowerCase();
+      const all = listMediaFiles(opts.cwd);
+      const shown = (filt ? all.filter((f) => f.p.toLowerCase().includes(filt)) : all).slice(0, 40);
+      if (!shown.length) console.log(C.dim(filt ? `no media/doc files match "${filt}"` : "no media or doc files in this workspace"));
+      else {
+        console.log(C.bold(` files (${all.length}${filt ? `, ${shown.length} match` : ", newest first"}):`));
+        for (const f of shown) console.log(`  ${fmtSize(f.s).padStart(8)}  ${f.p}`);
+        if (all.length > shown.length) console.log(C.dim(`  … ${all.length - shown.length} more — use /files <filter>`));
+      }
+      reprompt(); continue;
+    }
+    if (input === "/resume") {
+      const list = listSessions();
+      if (!list.length) { console.log(C.dim("no saved sessions")); reprompt(); continue; }
+      picker = { title: "resume session", options: list.slice(0, 30).map((s) => s.file), allowCustom: true, onPick: resumeSession };
+      reprompt(); continue;
+    }
+    if (input.startsWith("/resume ")) {
+      await resumeSession(input.slice(8).trim());
+      reprompt(); continue;
+    }
+    if (input === "/export" || input.startsWith("/export ")) {
+      const target = input.split(/\s+/).slice(1).join(" ").trim() || `brosai-transcript-${new Date().toISOString().replace(/[:.]/g, "-")}.md`;
+      try {
+        const lines = [`# BrosAI transcript`, ``, `- cwd: \`${opts.cwd}\``, `- provider: ${session.provider.def.id}/${session.provider.model}`, `- exported: ${new Date().toISOString()}`, ``];
+        for (const m of session.history) {
+          if (m.role === "user" && m.content) lines.push(`## User`, ``, String(m.content), ``);
+          else if (m.role === "assistant" && m.content) lines.push(`## Assistant`, ``, String(m.content), ``);
+          else if (m.role === "tool") lines.push(`### tool: ${m.name ?? "?"}`, ``, "```", String(m.content ?? "").slice(0, 4000), "```", ``);
+        }
+        writeFileSync(target, lines.join("\n"), "utf8");
+        console.log(C.green(`exported ${session.history.length} messages -> ${target}`));
+      } catch (e) { console.log(C.red(`export failed: ${e instanceof Error ? e.message : String(e)}`)); }
       reprompt(); continue;
     }
     if (input === "/help") { usage(); reprompt(); continue; }
@@ -928,6 +1026,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       const m = input.split(/\s+/)[1];
       if (m === "plan" || m === "act") { opts.mode = m; console.log(C.green(`mode -> ${m}`)); }
       else console.log(`current mode: ${opts.mode} (usage: /mode act|plan)`);
+      console.log(statusLine());
       reprompt(); continue;
     }
     if (input === "/allow" || input.startsWith("/allow ")) {
@@ -980,6 +1079,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       const imgs = session.pendingImages?.splice(0) ?? [];
       await runTurn(session, input, opts, imgs);
       console.log("");
+      console.log(statusLine());
     } catch (e) {
       console.log("\n" + C.red(`error: ${e instanceof Error ? e.message : String(e)}`));
     }
