@@ -276,6 +276,28 @@ export const DASHBOARD_HTML = `<!doctype html>
     .mcp-card-acts button{height:26px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);background:#141d33;color:var(--fg2);font-size:11.5px}
     .mcp-card-acts button:hover{background:#1a2440}
     .mcp-card-acts .danger-btn{margin-left:auto}
+    .files-page-card{width:min(1100px,96vw);height:88vh;height:88dvh}
+    .files-wrap{display:flex;flex:1;min-height:0;gap:0}
+    .files-list{flex:0 0 300px;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+    .files-search{padding:8px;border-bottom:1px solid var(--line)}
+    .files-search input{width:100%;height:30px;border:1px solid var(--line2);border-radius:6px;background:#0d1526;color:var(--text);padding:0 9px;font-size:12px;outline:none}
+    .files-items{overflow:auto;flex:1}
+    .fitem{display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;border-bottom:1px solid #141d33;font-size:12px}
+    .fitem:hover{background:#111a2e}
+    .fitem.on{background:var(--accent-soft)}
+    .fitem .fi{flex:0 0 auto;width:18px;text-align:center;font-size:11px}
+    .fitem .fn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+    .fitem .fp{display:block;font-family:var(--mono);font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .fitem .fs{flex:0 0 auto;color:var(--dim);font-size:10.5px;font-family:var(--mono)}
+    .files-prev{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+    .files-prev-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px}
+    .files-prev-head .fp{font-family:var(--mono);font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .files-prev-body{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column}
+    .files-prev-body img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;align-self:center}
+    .files-prev-body iframe{flex:1;width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
+    .files-prev-body .doc{background:#0d1526;border:1px solid var(--line);border-radius:8px;padding:16px 20px;font-size:14px;line-height:1.7;color:var(--text)}
+    .files-prev-body pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:12px;color:#c9d1d9}
+    .files-empty{margin:auto;color:var(--dim);font-size:12.5px;text-align:center;padding:20px}
     .overlay{position:fixed;z-index:30;inset:0;background:#000a;display:grid;place-items:center;padding:16px}
     .overlay-card{width:min(860px,92vw);max-height:84vh;max-height:84dvh;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:10px;background:#0e1524;box-shadow:0 24px 60px #000c}
     .overlay-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line2);gap:10px}
@@ -391,6 +413,9 @@ export const DASHBOARD_HTML = `<!doctype html>
         <button class="ib" id="activityToggle" aria-expanded="true" aria-controls="railPanel" title="Toggle session panel">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M15 4.5v15"></path></svg>
         </button>
+        <button class="ib" id="filesToggle" title="Files & artifacts">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>
+        </button>
         <button class="ib" id="mcpToggle" title="MCP servers">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 20.4 8v8L12 20.4 3.6 16V8z"></path><path d="M12 12v8.4M3.6 8 12 12l8.4-4"></path></svg>
         </button>
@@ -497,6 +522,25 @@ export const DASHBOARD_HTML = `<!doctype html>
   </div>
 
   <div class="scrim hidden" id="scrim"></div>
+  <div class="overlay hidden" id="filesPage">
+    <div class="overlay-card files-page-card">
+      <div class="overlay-head"><strong>Files</strong><span class="muted" id="filesPageCount"></span>
+        <span style="flex:1"></span>
+        <button class="icon-btn" id="filesRefresh">Refresh</button>
+        <button class="icon-btn" id="filesPageClose">Close</button>
+      </div>
+      <div class="files-wrap">
+        <div class="files-list">
+          <div class="files-search"><input id="filesSearch" placeholder="Filter files…" autocomplete="off"></div>
+          <div class="files-items" id="filesItems"></div>
+        </div>
+        <div class="files-prev">
+          <div class="files-prev-head"><span class="fp" id="filesPrevPath">Select a file</span></div>
+          <div class="files-prev-body" id="filesPrevBody"><div class="files-empty">Pick a file to preview — images and documents render here.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
   <div class="overlay hidden" id="mcpPage">
     <div class="overlay-card mcp-page-card">
       <div class="overlay-head"><strong>MCP servers</strong><span class="muted" id="mcpPageCount"></span><button class="icon-btn" id="mcpPageClose">Close</button></div>
@@ -867,6 +911,50 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('mcpToggle').onclick=openMcp;$('mcpManage').onclick=openMcp;$('mcpRail').onclick=openMcp;
     $('mcpPageClose').onclick=()=>$('mcpPage').classList.add('hidden');
     $('mcpPage').addEventListener('click',e=>{if(e.target===$('mcpPage'))$('mcpPage').classList.add('hidden')});
+    /* files / artifacts browser */
+    let fileList=[],fileFilter='',fileCur=null;
+    const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1)+'M':n>=1024?(n/1024).toFixed(1)+'K':(n||0)+'B';
+    const fileKind=f=>f.k==='img'?'IMG':f.k==='pdf'?'PDF':(f.p.split('.').pop()||'').slice(0,4).toUpperCase()||'FILE';
+    const fileDir=p=>{const i=p.lastIndexOf('/');return i<0?'':p.slice(0,i)};
+    async function loadFiles(){
+      const r=await api('/api/files');
+      fileList=r.files||[];
+      $('filesPageCount').textContent=fileList.length?fileList.length+' file'+(fileList.length===1?'':'s'):'';
+      renderFiles();
+    }
+    function renderFiles(){
+      const q=fileFilter.trim().toLowerCase();
+      const items=$('filesItems');
+      const shown=fileList.filter(f=>!q||f.p.toLowerCase().includes(q));
+      items.innerHTML=shown.length?shown.map((f,i)=>\`<div class="fitem\${fileCur===f.p?' on':''}" data-p="\${esc(f.p)}"><span class="fi">\${esc(fileKind(f))}</span><span class="fn"><span class="fp">\${esc(fileDir(f.p))}</span>\${esc(f.p.split('/').pop())}</span><span class="fs">\${fmtSize(f.s)}</span></div>\`).join(''):'<div class="files-empty">No files'+(q?' match "'+esc(q)+'"':' in this workspace')+'</div>';
+    }
+    async function previewWorkspaceFile(f){
+      fileCur=f.p;$('filesPrevPath').textContent=f.p;$('filesPrevPath').title=f.p;
+      const body=$('filesPrevBody');const enc=encodeURIComponent(f.p);
+      const dl=\`<div style="margin-top:10px"><a class="icon-btn" href="/api/file?path=\${enc}&download=1" style="display:inline-block;text-decoration:none">Download</a></div>\`;
+      if(f.k==='img'){
+        body.innerHTML=\`<img src="/api/file?path=\${enc}" alt="\${esc(f.p)}" loading="lazy">\${dl}\`;return;
+      }
+      if(f.k==='pdf'){
+        body.innerHTML=\`<iframe src="/api/file?path=\${enc}"></iframe>\${dl}\`;return;
+      }
+      body.innerHTML='<div class="files-empty">Loading…</div>';
+      const r=await api('/api/filetext?path='+enc);
+      if(r.error){
+        const hint=r.error==='binary file — use download'?'Binary file — download to view.':esc(r.error);
+        body.innerHTML=\`<div class="files-empty">\${hint}</div>\${dl}\`;return;
+      }
+      const ext=(f.p.split('.').pop()||'').toLowerCase();
+      const isMd=ext==='md'||ext==='markdown';
+      body.innerHTML=\`\${isMd?\`<div class="doc">\${md(r.content)}</div>\`:\`<pre>\${esc(r.content)}\${r.truncated?'\\n\\n… truncated':''}</pre>\`}\${dl}\`;
+    }
+    $('filesItems').addEventListener('click',e=>{const it=e.target.closest('.fitem');if(!it)return;const f=fileList.find(x=>x.p===it.dataset.p);if(f)previewWorkspaceFile(f);renderFiles()});
+    $('filesSearch').addEventListener('input',()=>{fileFilter=$('filesSearch').value;renderFiles()});
+    $('filesRefresh').onclick=loadFiles;
+    const openFiles=()=>{closeSheets();fileCur=null;fileFilter='';$('filesSearch').value='';$('filesPrevPath').textContent='Select a file';$('filesPrevBody').innerHTML='<div class="files-empty">Pick a file to preview — images and documents render here.</div>';loadFiles();$('filesPage').classList.remove('hidden')};
+    $('filesToggle').onclick=openFiles;
+    $('filesPageClose').onclick=()=>$('filesPage').classList.add('hidden');
+    $('filesPage').addEventListener('click',e=>{if(e.target===$('filesPage'))$('filesPage').classList.add('hidden')});
     /* Accepts: {"command":..,"args":[..],"env":{..}}, {"url":..,"headers":{..}},
        wrapped forms {"mcpServers":{"name":{..}}} / {"name":{..}}, or a bare command line. */
     function parseMcpCfg(raw){
@@ -949,6 +1037,7 @@ export const DASHBOARD_HTML = `<!doctype html>
         {t:'Undo last turn',h:'restore previous checkpoint',run:()=>$('undoBtn').click()},
         {t:'Toggle act / plan mode',h:'switch agent mode',run:async()=>{const cur=document.querySelector('#mode button.on')?.dataset.mode==='plan'?'act':'plan';await api('/api/mode',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:cur})});setMode(cur)}},
         {t:'Open MCP servers',h:'manage connected servers',run:()=>openMcp()},
+        {t:'Browse files',h:'workspace files, images, documents',run:()=>openFiles()},
         {t:'Configure provider',h:'custom endpoint, API key, model',run:()=>openProv()},
         {t:'Toggle session panel',h:'provider, context, tasks, skills',run:()=>$('activityToggle').click()},
         {t:'Focus message input',h:'back to typing',run:()=>input.focus()},

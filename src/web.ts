@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http";
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { extname, resolve, sep } from "node:path";
+import { createReadStream, existsSync, statSync, readdirSync, readFileSync } from "node:fs";
+import { extname, join, relative, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { VERSION } from "./update.ts";
 import { loadSession } from "./session.ts";
@@ -234,12 +234,58 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const cwd = ctl?.getState?.().cwd;
         const root = cwd ? resolve(cwd) : "";
         const abs = rel && root ? resolve(root, rel) : "";
-        const mime = ({ ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml" } as Record<string, string>)[extname(abs).toLowerCase()];
+        const inline: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".avif": "image/avif" };
+        const download = url.searchParams.get("download") === "1";
+        const mime = inline[extname(abs).toLowerCase()] ?? (download ? "application/octet-stream" : undefined);
         const inside = abs && root && (abs === root || abs.startsWith(root + sep));
         if (!inside || !mime || !existsSync(abs) || !statSync(abs).isFile()) return json(404, { error: "not found" });
-        res.writeHead(200, { "content-type": mime, "cache-control": "no-cache" });
+        const headers: Record<string, string> = { "content-type": mime, "cache-control": "no-cache" };
+        if (download) headers["content-disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(abs.split(/[\\/]/).pop() ?? "file")}`;
+        res.writeHead(200, headers);
         createReadStream(abs).pipe(res);
         return;
+      }
+      if (req.method === "GET" && url.pathname === "/api/filetext") {
+        const rel = url.searchParams.get("path") ?? "";
+        const cwd = ctl?.getState?.().cwd;
+        const root = cwd ? resolve(cwd) : "";
+        const abs = rel && root ? resolve(root, rel) : "";
+        const inside = abs && root && (abs === root || abs.startsWith(root + sep));
+        if (!inside || !existsSync(abs) || !statSync(abs).isFile()) return json(404, { error: "not found" });
+        const st = statSync(abs);
+        if (st.size > 2_000_000) return json(413, { error: "file too large to preview" });
+        const buf = readFileSync(abs);
+        if (buf.subarray(0, 8192).includes(0)) return json(415, { error: "binary file — use download" });
+        const content = buf.toString("utf8");
+        const truncated = content.length > 400_000;
+        return json(200, { path: rel, content: truncated ? content.slice(0, 400_000) : content, truncated, size: st.size });
+      }
+      if (req.method === "GET" && url.pathname === "/api/files") {
+        const cwd = ctl?.getState?.().cwd;
+        const root = cwd ? resolve(cwd) : "";
+        if (!root || !existsSync(root)) return json(200, { files: [] });
+        const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", ".cache", ".turbo", "vendor", "target", "__pycache__", ".venv", "venv", ".idea", ".vscode", "out", "coverage"]);
+        const IMG = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".avif", ".ico"]);
+        const files: { p: string; s: number; m: number; k: string }[] = [];
+        const walk = (dir: string, depth: number) => {
+          if (depth > 10 || files.length >= 5000) return;
+          let ents: ReturnType<typeof readdirSync>;
+          try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+          for (const e of ents) {
+            if (files.length >= 5000) return;
+            const abs = join(dir, e.name);
+            if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".git")) walk(abs, depth + 1); continue; }
+            if (!e.isFile()) continue;
+            try {
+              const st = statSync(abs);
+              const ext = extname(e.name).toLowerCase();
+              files.push({ p: relative(root, abs).split(sep).join("/"), s: st.size, m: Math.round(st.mtimeMs), k: IMG.has(ext) ? "img" : ext === ".pdf" ? "pdf" : "file" });
+            } catch {}
+          }
+        };
+        walk(root, 0);
+        files.sort((a, b) => b.m - a.m);
+        return json(200, { files });
       }
       if (req.method === "GET" && url.pathname === "/api/approvals") {
         return json(200, approvalList());
