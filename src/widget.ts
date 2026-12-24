@@ -58,7 +58,7 @@ root.innerHTML='<style>' +
 "#send:disabled{opacity:.5;cursor:default}" +
 "/* Collapsed state - hide panel, show only bubble */" +
 "#panel[hidden]{display:none!important}" +
-"</style>' +
+"</style>" +
 '<button id="bub" aria-label="Open support chat" class="collapsed" onclick="toggleWidget()"><svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2Z"/></svg></button>' +
 '<div id="panel" hidden>' +
 '<div id="hd"><span class="dot"></span><span class="title">Support</span><span class="close" aria-label="Close chat" onclick="toggleWidget()">&times;</span></div>' +
@@ -97,7 +97,7 @@ if(SITE&&/^[a-z0-9-]{1,40}$/.test(SITE)){
     .then(function(r){return r.json()})
     .then(function(j){
       if(j&&j.title){curTitle=j.title;hd.children[1].textContent=curTitle;document.title=curTitle}
-      if(j&&j.greeting){curGreeting=j.greeting;if(open&&!msgs.children.length)add("a",curGreeting}
+      if(j&&j.greeting){curGreeting=j.greeting;if(open&&!msgs.children.length)add("a",curGreeting)}
     }).catch(function(){});
 }
 
@@ -148,7 +148,7 @@ function submit(){
   if(SITE)payload.site=SITE;
   if(tsToken)payload.token=tsToken;
   fetch(API+"/api/widget/ask",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)})
-    .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}}})
+    .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})})
     .then(function(x){
       typing.hidden=true;
       if(x.ok&&x.j.reply){history.push({role:"assistant",content:x.j.reply});add("a",x.j.reply)}
@@ -163,3 +163,4 @@ sendBtn.onclick=submit;
 inp.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();submit()}});
 
 })();
+`;
