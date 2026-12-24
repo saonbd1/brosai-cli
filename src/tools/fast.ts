@@ -3,7 +3,7 @@
  * everything here works on absolute paths and the caller does the sandbox check.
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync, type Dirent } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { join, relative, sep } from "node:path";
 
 const tick = () => new Promise<void>((r) => setImmediate(r));
@@ -174,7 +174,42 @@ export function killTree(child: ChildProcess): void {
 
 export interface ShellResult { code: number; stdout: string; stderr: string; timedOut: boolean; cancelled: boolean }
 
-export async function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<ShellResult> {
+/* Git Bash on Windows: models keep emitting Unix syntax (pipes, head, base64) that
+   cmd.exe cannot parse. Detect a real Git install — NOT the WSL/bash.exe stubs on PATH. */
+let gitBashCache: string | null | undefined;
+export function findGitBash(): string | null {
+  if (gitBashCache !== undefined) return gitBashCache;
+  gitBashCache = null;
+  if (process.platform !== "win32") return null;
+  const roots = [
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+    process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "Programs") : undefined,
+  ];
+  const rels = [["Git", "bin", "bash.exe"], ["Git", "usr", "bin", "bash.exe"]];
+  for (const root of roots) {
+    if (!root) continue;
+    for (const rel of rels) {
+      const p = join(root, ...rel);
+      if (existsSync(p)) { gitBashCache = p; return p; }
+    }
+  }
+  try {
+    const out = execFileSync("where.exe", ["git"], { encoding: "utf8", timeout: 5000, windowsHide: true });
+    for (const line of out.split(/\r?\n/)) {
+      const m = line.trim().match(/^(.*?)[\\/]Git[\\/]/i);
+      if (!m) continue;
+      const root = join(m[1], "Git");
+      for (const rel of rels) {
+        const p = join(root, ...rel);
+        if (existsSync(p)) { gitBashCache = p; return p; }
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export async function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal, gitBash?: string | null): Promise<ShellResult> {
   const isWin = process.platform === "win32";
   const lp = await getLoginPath();
   const env = { ...process.env };
@@ -183,8 +218,9 @@ export async function runShell(command: string, cwd: string, timeoutMs: number, 
     env.PATH = [...lp.split(":"), ...[...have]].filter((p, i, a) => p && a.indexOf(p) === i).join(":");
   }
   const useLogin = process.env.BROSAI_LOGIN_SHELL === "1";
-  const shell = isWin ? "cmd.exe" : "/bin/bash";
-  const args = isWin ? ["/d", "/s", "/c", command] : [useLogin ? "-lc" : "-c", command];
+  const useBash = isWin && !!gitBash;
+  const shell = isWin ? (useBash ? gitBash! : "cmd.exe") : "/bin/bash";
+  const args = isWin ? (useBash ? ["-c", command] : ["/d", "/s", "/c", command]) : [useLogin ? "-lc" : "-c", command];
 
   return await new Promise<ShellResult>((resolve) => {
     const child = spawn(shell, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !isWin, windowsHide: true });

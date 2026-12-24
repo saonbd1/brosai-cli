@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSyn
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { BinaryFileError, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
+import { BinaryFileError, findGitBash, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
 import { canUseReaderProxy } from "./netguard.ts";
 import { globalSkillsDir, listSkills, projectSkillsDir } from "../skills.ts";
 import { appendMemory, deleteMemory, listMemory, readMemory, replaceInMemory, resolveUserId, writeMemory, type MemoryScope } from "../memory.ts";
@@ -328,7 +328,7 @@ function realish(p: string): string {
 
 export function safePath(ctx: ToolContext, p: string): string {
   const abs = isAbsolute(p) ? resolve(p) : resolve(ctx.cwd, p);
-  if (!isInside(ctx.cwd, abs)) throw new Error(`Path escapes workspace: ${p}`);
+  if (!isInside(ctx.cwd, abs)) throw new Error(`Path escapes workspace: ${p} — keep scratch clones/checkouts inside the workspace as subdirectories`);
   if (!isInside(realish(ctx.cwd), realish(abs))) throw new Error(`Path escapes workspace via symlink: ${p}`);
   return abs;
 }
@@ -506,7 +506,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "run_command",
-    description: `Run a shell command in the workspace root (stdin closed; use 'cd dir && ...' for subdirs). Shell: ${process.platform === "win32" ? "cmd.exe — use dir/type/where/findstr, NOT ls/cat/grep/tail" : "bash -lc"}. Returns output and exit code.`,
+    description: `Run a shell command in the workspace root (stdin closed; use 'cd dir && ...' for subdirs). Shell: ${process.platform === "win32" ? "cmd.exe — use dir/type/where/findstr; Unix-style commands (pipes, head, grep) auto-retry once via Git Bash when installed" : "bash -lc"}. Returns output and exit code.`,
     parameters: {
       type: "object",
       properties: {
@@ -519,13 +519,25 @@ export const TOOLS: ToolDef[] = [
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
       if (ctx.approve && !(await ctx.approve(args.command))) return { ok: false, output: "Command denied by user" };
       const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
-      const r = await runShell(String(args.command), ctx.cwd, timeout, ctx.signal);
+      const cmd = String(args.command);
+      let r = await runShell(cmd, ctx.cwd, timeout, ctx.signal);
+      let viaBash = false;
+      // cmd.exe cannot parse Unix syntax — if it failed on an unknown command and Git Bash
+      // exists, retry once under bash (same command string the user approved).
+      if (process.platform === "win32" && r.code !== 0 && !r.timedOut && !r.cancelled
+          && /is not recognized as an internal or external command|command not found|was unexpected at this time|syntax of the command is incorrect/i.test(r.stderr)) {
+        const bash = findGitBash();
+        if (bash) {
+          const r2 = await runShell(cmd, ctx.cwd, timeout, ctx.signal, bash);
+          r = r2; viaBash = true;
+        }
+      }
       invalidateFileListCache(); // commands can create/delete/rename files
-      const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : ""].filter(Boolean).join("\n");
+      const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : "", viaBash ? "[auto-retried via Git Bash]" : ""].filter(Boolean).join("\n");
       const hint = r.code !== 0 && !r.timedOut && !r.cancelled ? commandHint(r) : "";
       return {
         ok: r.code === 0 && !r.timedOut && !r.cancelled,
-        output: `$ ${args.command}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}${hint ? "\n" + hint : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
+        output: `$ ${cmd}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}${hint ? "\n" + hint : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
       };
     },
   },
