@@ -18,6 +18,7 @@ import { MarkdownRenderer } from "./markdown.ts";
 import { saveSession, loadSession, listSessions, deleteSession as deleteSessionFile } from "./session.ts";
 import { undoCheckpoint, listCheckpoints, workspaceDiff } from "./checkpoint.ts";
 import { isAllowlisted, isReadOnlyCommand, addAllowedCommand, removeAllowedCommand, allowedCommands } from "./allow.ts";
+import { cachedContextWindow, warmContextWindow } from "./modelctx.ts";
 import type { ChatMessage } from "./providers/index.ts";
 import { runRuntimeTurn, sideProvider, PLAN_PROMPT, MCP_LAZY_MIN_TOOLS, type SessionState } from "./runtime.ts";
 import { telegramToolDefs, runTelegramBot, pairChat, saveTelegramConfig, clearTelegramConfig, telegramSettings, verifyToken, sendText } from "./telegram.ts";
@@ -676,7 +677,8 @@ function cannedGreeting(): string {
 /** Set opts.contextWindow from the provider unless the user pinned it via --context-window / BROSAI_CONTEXT_WINDOW. */
 function syncContextWindow(opts: CliOpts, p: ResolvedProvider): void {
   if (process.env.BROSAI_CONTEXT_WINDOW || process.argv.includes("--context-window")) return;
-  opts.contextWindow = p.contextWindow ?? guessContextWindow(p.def.id, p.model);
+  warmContextWindow(p.baseUrl, p.model, p.apiKey);
+  opts.contextWindow = p.contextWindow ?? cachedContextWindow(p.baseUrl, p.model) ?? guessContextWindow(p.def.id, p.model);
 }
 
 async function runTurn(session: Session, prompt: string, opts: CliOpts, extraImages: string[] = [], hooks?: { events?: AgentEvents; signal?: AbortSignal }): Promise<string> {
