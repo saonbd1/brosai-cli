@@ -220,7 +220,14 @@ async function* openaiCompatStream(provider: ResolvedProvider, params: ChatParam
             toolAcc.set(i2, cur);
           }
         }
-        if (payload.usage) yield { type: "usage", input: payload.usage.prompt_tokens ?? 0, output: payload.usage.completion_tokens ?? 0 };
+        if (payload.usage) yield {
+          type: "usage",
+          input: payload.usage.prompt_tokens ?? 0,
+          output: payload.usage.completion_tokens ?? 0,
+          // OpenAI/OpenRouter/DeepSeek report prefix-cache hits here; Anthropic-style
+          // cache reads price at ~0.1x in estimateCost, so surface them when present.
+          cacheRead: payload.usage.prompt_tokens_details?.cached_tokens ?? undefined,
+        };
         if (choice?.finish_reason) { sawEnd = true; yield { type: "done", finishReason: choice.finish_reason }; }
       }
     }

@@ -31,14 +31,16 @@ const PROVIDER_DEFAULTS: Record<string, Price> = {
 };
 
 /** Returns USD cost for a call, or null when pricing is unknown.
- *  cacheRead/cacheWrite are Anthropic prompt-cache tokens: reads bill at ~0.1x,
- *  writes at ~1.25x the input rate (multipliers only apply to Anthropic, but
- *  other providers never report them so the math is a no-op there). */
+ *  cacheRead/cacheWrite are prompt-cache tokens. Rates differ by provider:
+ *  Anthropic reads ~0.1x / writes ~1.25x; OpenAI cached input bills at ~0.5x;
+ *  DeepSeek-style context cache hits are ~0.1x. Providers that never report
+ *  cache tokens make the math a no-op. */
 export function estimateCost(providerId: string, model: string, inputTokens: number, outputTokens: number, cacheReadTokens = 0, cacheWriteTokens = 0): number | null {
   const hit = TABLE.find((t) => t.match.test(model));
   const price = hit?.price ?? PROVIDER_DEFAULTS[providerId];
   if (!price) return null;
-  const effectiveInput = inputTokens + cacheWriteTokens * 1.25 + cacheReadTokens * 0.1;
+  const cacheReadRate = providerId === "openai" || /gpt-|(^|\/)o[0-9]/i.test(model) ? 0.5 : 0.1;
+  const effectiveInput = inputTokens + cacheWriteTokens * 1.25 + cacheReadTokens * cacheReadRate;
   return (effectiveInput * price.input + outputTokens * price.output) / 1_000_000;
 }
 
