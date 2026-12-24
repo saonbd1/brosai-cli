@@ -187,10 +187,48 @@ async function ddgLiteSearch(q: string, max: number): Promise<SearchHit[] | null
   return hits.length ? hits : null;
 }
 
+/** Brave Search API — real index, needs BROS_BRAVE_API_KEY or BRAVE_API_KEY. Free tier ~2k queries/mo. */
+async function braveSearch(q: string, max: number): Promise<SearchHit[] | null> {
+  const key = process.env.BROS_BRAVE_API_KEY || process.env.BRAVE_API_KEY;
+  if (!key) return null;
+  try {
+    const res = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=${Math.min(max, 20)}`, {
+      signal: AbortSignal.timeout(15_000),
+      headers: { accept: "application/json", "x-subscription-token": key },
+    });
+    if (!res.ok) return null;
+    const j: any = await res.json();
+    const hits = (j.web?.results ?? [])
+      .slice(0, max)
+      .map((r: any) => ({ title: String(r.title ?? ""), url: String(r.url ?? ""), snippet: String(r.description ?? "") }))
+      .filter((r: SearchHit) => r.url);
+    return hits.length ? hits : null;
+  } catch { return null; }
+}
+
+/** Last resort: Wikipedia opensearch — free, no key, factual topics only. */
+async function wikiSearch(q: string, max: number): Promise<SearchHit[] | null> {
+  try {
+    const res = await fetch(`https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(q)}&limit=${max}&namespace=0&format=json`, {
+      signal: AbortSignal.timeout(15_000),
+      headers: { accept: "application/json", "user-agent": SEARCH_UA },
+    });
+    if (!res.ok) return null;
+    const j: any = await res.json();
+    const titles = j?.[1] ?? [], descs = j?.[2] ?? [], urls = j?.[3] ?? [];
+    const hits = titles.map((t: string, i: number) => ({ title: t, url: urls[i] ?? "", snippet: descs[i] ?? "" })).filter((r: SearchHit) => r.url);
+    return hits.length ? hits : null;
+  } catch { return null; }
+}
+
 async function webSearch(q: string, max: number): Promise<ToolResult> {
   try {
-    const hits = (await ddgHtmlSearch(q, max)) ?? (await ddgLiteSearch(q, max));
-    if (!hits) return { ok: false, output: "No results — DuckDuckGo returned nothing parseable; try rephrasing the query" };
+    // Chain: Brave API (if keyed) → DuckDuckGo scrape → Wikipedia.
+    const hits = (await braveSearch(q, max))
+      ?? (await ddgHtmlSearch(q, max))
+      ?? (await ddgLiteSearch(q, max))
+      ?? (await wikiSearch(q, max));
+    if (!hits) return { ok: false, output: "No results — every search backend returned nothing; try rephrasing the query" };
     return { ok: true, output: clip(formatHits(hits)) };
   } catch (e) {
     return { ok: false, output: `Search failed: ${e instanceof Error ? e.message : String(e)}` };
@@ -603,7 +641,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "web_search",
     group: "web",
-    description: "Search the web (DuckDuckGo). Returns result titles, URLs, and snippets. Read-only. Use for research, then web_fetch promising URLs for full content.",
+    description: "Search the web. Returns result titles, URLs, and snippets. Read-only. Uses Brave Search API when BROS_BRAVE_API_KEY/BRAVE_API_KEY is set, else DuckDuckGo, else Wikipedia. Use for research, then web_fetch promising URLs for full content.",
     parameters: {
       type: "object",
       properties: {
