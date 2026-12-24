@@ -234,7 +234,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const cwd = ctl?.getState?.().cwd;
         const root = cwd ? resolve(cwd) : "";
         const abs = rel && root ? resolve(root, rel) : "";
-        const inline: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".avif": "image/avif" };
+        const inline: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".avif": "image/avif", ".html": "text/html", ".htm": "text/html" };
         const download = url.searchParams.get("download") === "1";
         const mime = inline[extname(abs).toLowerCase()] ?? (download ? "application/octet-stream" : undefined);
         const inside = abs && root && (abs === root || abs.startsWith(root + sep));

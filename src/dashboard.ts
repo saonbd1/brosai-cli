@@ -919,9 +919,11 @@ export const DASHBOARD_HTML = `<!doctype html>
     const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1)+'M':n>=1024?(n/1024).toFixed(1)+'K':(n||0)+'B';
     const fileKind=f=>f.k==='img'?'IMG':f.k==='pdf'?'PDF':(f.p.split('.').pop()||'').slice(0,4).toUpperCase()||'FILE';
     const fileDir=p=>{const i=p.lastIndexOf('/');return i<0?'':p.slice(0,i)};
+    const MEDIA_EXT=new Set(['png','jpg','jpeg','gif','webp','bmp','svg','avif','ico','html','htm','pdf','md','markdown','txt','rtf','csv','doc','docx','xls','xlsx','ppt','pptx','odt','ods','odp']);
+    const fileExt=p=>(p.split('.').pop()||'').toLowerCase();
     async function loadFiles(){
       const r=await api('/api/files');
-      fileList=r.files||[];
+      fileList=(r.files||[]).filter(f=>MEDIA_EXT.has(fileExt(f.p)));
       $('filesPageCount').textContent=fileList.length?fileList.length+' file'+(fileList.length===1?'':'s'):'';
       renderFiles();
     }
@@ -938,7 +940,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       if(f.k==='img'){
         body.innerHTML=\`<img src="/api/file?path=\${enc}" alt="\${esc(f.p)}" loading="lazy">\${dl}\`;return;
       }
-      if(f.k==='pdf'){
+      if(f.k==='pdf'||fileExt(f.p)==='html'||fileExt(f.p)==='htm'){
         body.innerHTML=\`<iframe src="/api/file?path=\${enc}"></iframe>\${dl}\`;return;
       }
       body.innerHTML='<div class="files-empty">Loading…</div>';
