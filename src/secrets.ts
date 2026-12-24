@@ -27,6 +27,7 @@ export const PROVIDERS: ProviderDef[] = [
   { id: "vision", name: "Vision (Qwen3-VL)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
   { id: "coder", name: "Qwen3-Coder 30B", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
   { id: "colab-gptoss", name: "gpt-oss-20b (Colab)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
+  { id: "kaggle-qwen3", name: "Qwen3-30B (Kaggle)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
 ];
 
 export function getProvider(id: string): ProviderDef | undefined {
