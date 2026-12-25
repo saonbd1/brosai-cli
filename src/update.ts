@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { readConfig, writeConfig } from "./config.ts";
@@ -171,6 +172,25 @@ function scheduleWindowsSwap(target: string, tag: string, relaunch: { args: stri
   spawn("cmd.exe", ["/c", cmdPath], { detached: true, stdio: "ignore", windowsHide: true }).unref();
 }
 
+/** Verify the downloaded binary against the release's SHA256SUMS asset. */
+async function verifyChecksum(base: string, asset: string, buf: Buffer): Promise<void> {
+  let sums: string;
+  try {
+    const res = await fetch(`${base}/SHA256SUMS`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    sums = await res.text();
+  } catch {
+    console.log("  no SHA256SUMS asset — skipping checksum verification");
+    return;
+  }
+  const line = sums.split("\n").find((l) => l.trimEnd().endsWith(`  ${asset}`) || l.trimEnd().endsWith(` *${asset}`));
+  if (!line) throw new Error(`SHA256SUMS has no entry for ${asset}`);
+  const want = line.trim().split(/\s+/)[0].toLowerCase();
+  const got = createHash("sha256").update(buf).digest("hex");
+  if (got !== want) throw new Error(`checksum mismatch for ${asset}: expected ${want}, got ${got}`);
+  console.log("  sha256 verified");
+}
+
 /** Download and install the latest release binary over the running executable. */
 export async function selfUpdate(): Promise<string> {
   if (!updateTarget()) return "running from source — update with: git pull (or reinstall the release binary)";
@@ -185,6 +205,7 @@ export async function selfUpdate(): Promise<string> {
   console.log(`updating brosai v${VERSION} -> v${tag}`);
   console.log(`  downloading ${asset} from github releases`);
   const buf = await downloadWithProgress(url);
+  await verifyChecksum(url.replace(/\/[^/]+$/, ""), asset, buf);
   console.log(`  downloaded ${fmtSize(buf.length)} — installing to ${target}`);
   // Args that followed `brosai update` are forwarded to the relaunched shell.
   const relaunch = { args: process.argv[2] === "update" ? process.argv.slice(3) : [], cwd: process.cwd() };

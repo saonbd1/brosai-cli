@@ -22,7 +22,20 @@ TAG="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | grep -o
 [ -n "$TAG" ] || { echo "Could not resolve latest release" >&2; exit 1; }
 
 echo "Downloading brosai $TAG ..."
-curl -fsSL "https://github.com/$REPO/releases/download/$TAG/brosai-linux" -o "$BIN"
+BASE="https://github.com/$REPO/releases/download/$TAG"
+ASSET="brosai-linux"
+curl -fsSL "$BASE/$ASSET" -o "$BIN"
+
+# Verify against SHA256SUMS when the release ships one
+if curl -fsSL "$BASE/SHA256SUMS" -o /tmp/brosai-sums 2>/dev/null; then
+  WANT=$(awk -v a="$ASSET" '$NF == a {print $1}' /tmp/brosai-sums)
+  GOT=$(sha256sum "$BIN" | awk '{print $1}')
+  if [ -n "$WANT" ] && [ "$GOT" != "$WANT" ]; then
+    echo "Checksum mismatch — download may be corrupt or tampered." >&2
+    rm -f "$BIN"; exit 1
+  fi
+  echo "Checksum verified."
+fi
 chmod +x "$BIN"
 
 case ":$PATH:" in

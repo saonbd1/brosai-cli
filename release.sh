@@ -72,9 +72,12 @@ echo "==> tagging $TAG"
 git tag -a "$TAG" -m "Release $TAG" || true
 git push origin "$TAG"
 
+echo "==> checksums"
+( cd "$(pwd)" && sha256sum brosai-linux brosai.exe > /tmp/SHA256SUMS && cat /tmp/SHA256SUMS )
+
 echo "==> creating release"
 gh release create "$TAG" \
-  brosai-linux brosai.exe "/tmp/brosai-src-$VER.zip#brosai-src-$VER.zip" \
+  brosai-linux brosai.exe "/tmp/brosai-src-$VER.zip#brosai-src-$VER.zip" /tmp/SHA256SUMS \
   --title "$TAG" --generate-notes
 
 echo "done: https://github.com/saonbd1/brosai-cli/releases/tag/$TAG"
