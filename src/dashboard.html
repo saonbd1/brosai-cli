@@ -183,8 +183,13 @@
     .img-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10.5px;padding:2px 7px;margin:0 6px 6px 0}
 
     /* ---------------- session rail ---------------- */
-    .rail{width:348px;flex:0 0 348px;border-left:1px solid var(--line2);background:var(--rail);display:flex;flex-direction:column;min-height:0}
+    .rail{width:336px;flex:0 0 336px;border-left:1px solid var(--line2);background:var(--rail);display:flex;flex-direction:column;min-height:0}
     .app.rail-off .rail{display:none}
+    .rail-strip{display:none}
+    .app.rail-off .rail-strip{width:48px;flex:0 0 48px;border-left:1px solid var(--line2);background:var(--rail);display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 0}
+    .rs-btn{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--dim);flex:0 0 auto}
+    .rs-btn:hover{background:#ffffff0a;color:var(--fg2)}
+    .rs-btn svg{width:16px;height:16px}
     .rail-head{height:54px;flex:0 0 54px;display:flex;align-items:center;gap:9px;padding:0 16px;border-bottom:1px solid var(--line2)}
     .rail-head .t{font-size:12.5px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
     .rail-head .x{margin-left:auto;width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--dim)}
@@ -317,6 +322,7 @@
       .rail{position:fixed;z-index:14;top:0;right:0;bottom:0;width:min(360px,88vw);transform:translateX(101%);visibility:hidden;transition:transform .18s ease,visibility .18s ease;box-shadow:-12px 0 30px #0008;padding-bottom:env(safe-area-inset-bottom)}
       .rail.open{transform:translateX(0);visibility:visible}
       .app.rail-off .rail{display:flex}
+      .rail-strip{display:none!important}
     }
     @media(max-width:900px){
       .side{position:fixed;z-index:15;top:0;left:0;bottom:0;width:min(300px,86vw);transform:translateX(-101%);visibility:hidden;transition:transform .18s ease,visibility .18s ease;box-shadow:14px 0 34px #0009;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
@@ -518,6 +524,12 @@
         <button class="wide" id="compactRail">Compact context</button>
       </div>
     </aside>
+    <aside class="rail-strip" aria-label="Session panel">
+      <button class="rs-btn" id="railStripOpen" title="Show session panel" aria-label="Show session panel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M8.5 4.5v15"></path></svg>
+      </button>
+      <div id="ctxPctStrip" title="Context usage" style="font-family:var(--mono);font-size:9px;color:var(--dim);writing-mode:vertical-rl;letter-spacing:.08em;padding:8px 0">—</div>
+    </aside>
   </div>
 
   <div class="scrim hidden" id="scrim"></div>
@@ -676,6 +688,7 @@
     function renderRail(){
       const pct=ctx&&ctx.window?Math.min(100,Math.round(ctx.tokens/ctx.window*100)):0;
       setText('ctxPct',ctx?pct+'%':'—');
+      setText('ctxPctStrip',ctx?pct+'%':'—');
       const fill=$('ctxFill');if(fill)fill.style.width=(ctx?pct:0)+'%';
       setText('ctxUsed',ctx?fmtTok(ctx.tokens):'—');
       setText('ctxTotal',ctx?fmtTok(ctx.window):'—');
@@ -861,6 +874,7 @@
     };
     $('activityToggle').onclick=()=>{if(railSheet()){const next=!railPanel.classList.contains('open');sidePanel.classList.remove('open');railPanel.classList.toggle('open',next)}else{app.classList.toggle('rail-off')}syncSheets()};
     $('railClose').onclick=()=>{railPanel.classList.remove('open');app.classList.add('rail-off');syncSheets()};
+    $('railStripOpen')?.addEventListener('click',()=>{app.classList.remove('rail-off');syncSheets()});
     $('collapseSide').onclick=()=>{if(sideSheet()){sidePanel.classList.remove('open')}else{app.classList.add('side-off')}syncSheets()};
     scrim.onclick=closeSheets;
     addEventListener('resize',()=>{syncSheets();renderRail()});
