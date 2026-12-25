@@ -16,7 +16,96 @@ export const DASHBOARD_HTML = `<!doctype html>
     button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #22d3ee55;outline-offset:2px}
 
     .app{height:100vh;height:100dvh;display:flex;overflow:hidden}
-    .app.side-off .side{display:none}
+
+    /* ---------------- navigation rail ---------------- */
+    .rail{width:64px;flex:0 0 64px;display:flex;flex-direction:column;align-items:center;padding:0 0 10px;background:var(--side);border-right:1px solid var(--line2);min-height:0}
+    .rail-top{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 0 12px;width:100%}
+    .rail-top .mark{width:26px;height:26px;border-radius:7px;margin:0}
+    .rail-top .word{font-size:11px;line-height:1;letter-spacing:-.03em}
+    .rail-top .ver{font-size:9px;padding:0 5px;margin:1px 0 0;color:var(--dim)}
+    .rail-group{display:flex;flex-direction:column;align-items:center;gap:2px;width:100%}
+    .rail-sep{width:26px;height:1px;background:var(--line2);margin:7px 0 8px;flex:0 0 auto}
+    .rail-btn{position:relative;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;color:var(--dim);flex:0 0 auto;transition:background .15s,color .15s}
+    .rail-btn:hover{background:#ffffff0a;color:var(--fg2)}
+    .rail-btn.on{background:var(--panel2);color:var(--accent-hi)}
+    .rail-btn svg{width:19px;height:19px}
+    .rb-badge{position:absolute;top:5px;right:5px;min-width:15px;height:15px;padding:0 4px;border-radius:99px;background:var(--amber);color:#0b1120;font-family:var(--mono);font-size:9.5px;font-weight:700;display:grid;place-items:center;line-height:1}
+    .rail-foot{margin-top:auto;display:flex;flex-direction:column;align-items:center;gap:4px;width:100%;padding-top:8px}
+    .rail-op{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--panel3);color:#cfd9f5;font-size:10.5px;font-weight:700;letter-spacing:.04em;box-shadow:inset 0 0 0 1px #ffffff1f;flex:0 0 auto}
+    .rail-op:hover{background:#243252;color:var(--text)}
+
+    /* ---------------- pages ---------------- */
+    .page{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+    .page-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;padding:18px 24px 26px;overscroll-behavior:contain}
+    .page-in{width:100%;max-width:1040px;margin:0 auto}
+    .page-head{display:flex;align-items:center;gap:10px;margin-bottom:14px;min-width:0}
+    .page-head h2{margin:0;font-size:16.5px;font-weight:600;letter-spacing:-.012em;color:var(--text)}
+    .page-head .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);flex:0 0 auto}
+    .page-head .spacer{flex:1 1 auto}
+    .page-head .pill{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:#141d33;color:var(--fg2);font-size:12px}
+    .page-head .pill:hover{background:#1a2440;border-color:#3c5080}
+    .sec{border-top:1px solid var(--line);padding:15px 0 17px}
+    .sec.first{border-top:0;padding-top:0}
+    .sec-h{display:flex;align-items:baseline;gap:9px;margin-bottom:10px;min-width:0}
+    .sec-h h3{margin:0;font-size:12.5px;font-weight:600;color:var(--text)}
+    .sec-h em{font-style:normal;font-family:var(--mono);font-size:11px;color:var(--dim)}
+    .sec-h .spacer{flex:1 1 auto}
+    .sec-h .sub{font-size:11.5px;color:var(--dim);font-weight:400}
+    .kv{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #16213a;font-size:12.5px}
+    .kv:last-child{border-bottom:0}
+    .kv dt{color:var(--muted);flex:0 0 auto;margin:0}
+    .kv dd{margin:0;color:var(--text);text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .kv dd.mono{font-family:var(--mono);font-size:11.5px;color:var(--fg2)}
+
+    /* ---------------- page tables ---------------- */
+    .tbl-head,.tbl-row{display:grid;gap:12px;align-items:center;padding:0 10px;text-align:left;width:100%}
+    .tbl-head{height:28px;font-family:var(--mono);font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--line2)}
+    .tbl-row{min-height:40px;padding:6px 10px;border-bottom:1px solid #16213a;font-size:13px;color:var(--fg2)}
+    .tbl-row:hover{background:#101a2e;color:var(--text)}
+    .tbl-row.on{background:var(--accent-soft);color:var(--text)}
+    .tbl-row .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:500}
+    .tbl-row .mo{font-family:var(--mono);font-size:11.5px;color:var(--muted);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .tbl-row .tagm{font-family:var(--mono);font-size:10px;color:var(--dim);flex:0 0 auto}
+    .tbl-row .onmark{font-family:var(--mono);font-size:10px;color:var(--accent-hi);text-transform:uppercase;letter-spacing:.06em;flex:0 0 auto}
+    .cat{grid-template-columns:minmax(0,1fr) minmax(0,260px) 24px}
+    .ses{grid-template-columns:minmax(0,1fr) 56px 140px 132px 30px}
+
+    /* ---------------- settings form ---------------- */
+    .form{display:grid;grid-template-columns:118px minmax(0,440px);gap:10px 16px;align-items:center;max-width:640px}
+    .form>label{color:var(--muted);font-size:12px;white-space:nowrap}
+    .form input,.form select{width:100%;height:34px;border:1px solid var(--line2);border-radius:8px;background:#0d1526;color:var(--text);padding:0 10px;font-size:13px;outline:none;min-width:0}
+    .form textarea{width:100%;border:1px solid var(--line2);border-radius:8px;background:#0d1526;color:var(--text);padding:8px 10px;font-size:12.5px;outline:none;min-height:78px;resize:vertical;font-family:var(--mono)}
+    .form input:focus,.form select:focus,.form textarea:focus{border-color:#3c5080}
+    .form input:disabled{color:var(--dim);border-style:dashed;background:transparent}
+    .form .grp{display:flex;gap:8px;align-items:center;min-width:0}
+    .form .note{grid-column:2;font-size:11px;color:var(--dim);margin-top:-4px}
+    .btn{height:32px;padding:0 13px;border-radius:8px;border:1px solid var(--line2);background:#141d33;color:var(--fg2);font-size:12px;font-weight:500;flex:0 0 auto}
+    .btn:hover{background:#1a2440;border-color:#3c5080}
+    .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+    .btn.primary:hover{background:#6b6cf5;border-color:#6b6cf5}
+    .btn.danger{border-color:#f8514966;background:#da36331c;color:#ff9c96}
+    .btn.tiny{height:26px;padding:0 9px;font-size:11.5px}
+
+    /* ---------------- execution strip ---------------- */
+    .exec{flex:0 0 38px;display:flex;align-items:center;gap:10px;padding:0 18px;border-top:1px solid var(--line2);background:#0a1122;font-size:11.5px;color:var(--dim);min-width:0}
+    .exec .e-sess{color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:300px;min-width:0}
+    .exec .e-k{font-family:var(--mono);font-size:11px;color:var(--dim);flex:0 0 auto}
+    .exec .e-v{font-family:var(--mono);font-size:11px;color:var(--fg2);flex:0 0 auto}
+    .exec .e-v.warn{color:var(--amber)}
+    .exec .spacer{flex:1 1 auto}
+    .exec .estop{height:24px;padding:0 9px;border-radius:6px;border:1px solid #f8717166;background:#241114;color:#ff9c96;font-size:11px;flex:0 0 auto}
+
+    /* ---------------- page-scoped helpers ---------------- */
+    .wsline{display:flex;align-items:center;gap:7px;min-width:0;max-width:280px;height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--line2);background:#0d1526;color:var(--fg2);font-size:12px}
+    .wsline:hover{border-color:#3c5080;color:var(--text)}
+    .wsline .nm{font-weight:600;white-space:nowrap}
+    .wsline .pth{font-family:var(--mono);font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+    .modelbox{display:flex;align-items:center;gap:8px;height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--line2);background:#101a2f;color:var(--fg2);font-size:11.5px;min-width:0;max-width:290px}
+    .modelbox:hover{border-color:#3c5080;color:var(--text)}
+    .modelbox .p{font-weight:600;flex:0 0 auto}
+    .modelbox .m{font-family:var(--mono);font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+    .diffbox{margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:9px;background:var(--code);color:#c9d1d9;font-family:var(--mono);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:none;overflow-x:auto}
+    .files-frame{display:flex;min-height:0;height:calc(100vh - 218px);height:calc(100dvh - 218px);border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0a1122}
 
     /* ---------------- history sidebar ---------------- */
     .side{width:278px;flex:0 0 278px;min-width:0;display:flex;flex-direction:column;padding:0 10px 10px;background:var(--side);border-right:1px solid var(--line2)}
@@ -183,14 +272,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     .hint{font-size:10.5px;color:var(--dim);padding:6px 2px 0}
     .img-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10.5px;padding:2px 7px;margin:0 6px 6px 0}
 
-    /* ---------------- session rail ---------------- */
-    .rail{width:348px;flex:0 0 348px;border-left:1px solid var(--line2);background:var(--rail);display:flex;flex-direction:column;min-height:0}
-    .app.rail-off .rail{display:none}
-    .rail-head{height:54px;flex:0 0 54px;display:flex;align-items:center;gap:9px;padding:0 16px;border-bottom:1px solid var(--line2)}
-    .rail-head .t{font-size:12.5px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
-    .rail-head .x{margin-left:auto;width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--dim)}
-    .rail-head .x:hover{background:#ffffff0a;color:var(--fg2)}
-    .rail-body{padding:14px 16px 18px;overflow-y:auto;min-height:0}
+    /* ---------------- section rows ---------------- */
     .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;font-size:12px;border-bottom:1px solid #16213a}
     .row:last-child{border-bottom:0}
     .row dt{color:var(--muted);flex:0 0 auto}
@@ -314,24 +396,22 @@ export const DASHBOARD_HTML = `<!doctype html>
     .palette-foot{border-top:1px solid var(--line2);padding:6px 12px;color:var(--dim);font-size:10.5px;display:flex;gap:12px}
 
     /* ---------------- narrow viewports ---------------- */
-    @media(max-width:1199px){
-      .rail{position:fixed;z-index:14;top:0;right:0;bottom:0;width:min(360px,88vw);transform:translateX(101%);visibility:hidden;transition:transform .18s ease,visibility .18s ease;box-shadow:-12px 0 30px #0008;padding-bottom:env(safe-area-inset-bottom)}
-      .rail.open{transform:translateX(0);visibility:visible}
-      .app.rail-off .rail{display:flex}
+    @media(max-width:1180px){
+      .cat{grid-template-columns:minmax(0,1fr) minmax(0,180px) 20px}
+      .ses{grid-template-columns:minmax(0,1fr) 52px 122px 116px 26px}
     }
     @media(max-width:900px){
-      .side{position:fixed;z-index:15;top:0;left:0;bottom:0;width:min(300px,86vw);transform:translateX(-101%);visibility:hidden;transition:transform .18s ease,visibility .18s ease;box-shadow:14px 0 34px #0009;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
-      .side.open{transform:translateX(0);visibility:visible}
-      .app.side-off .side{display:flex}
-      .chats-btn{display:grid;order:0}
+      .rail{width:56px;flex:0 0 56px}
+      .rail-btn{width:40px;height:40px}
+      .rail-top .word{display:none}
       .top{height:auto;flex:0 0 auto;flex-wrap:wrap;row-gap:8px;padding:8px 12px;padding-left:calc(12px + env(safe-area-inset-left));padding-right:calc(12px + env(safe-area-inset-right))}
       .title{order:1;flex:1 1 auto;max-width:none;font-size:13.5px}
-      #mcpToggle{order:2}
-      .conn{order:3}
-      #activityToggle{order:4;margin-left:0}
-      .provider-select{order:5;flex:1 1 160px;max-width:none;height:32px;font-size:12px}
-      .seg{order:6;height:32px}
+      .conn{order:2}
+      .wsline{order:3;max-width:none;flex:1 1 200px}
+      .modelbox{order:4;max-width:none;flex:1 1 200px}
+      .seg{order:5;height:32px}
       .seg button{height:26px}
+      .page-scroll{padding:14px 12px 18px;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
       .messages{padding:14px 12px 8px}
       .message.user .bubble{max-width:88%}
       .message.assistant{padding-left:0}
@@ -339,91 +419,99 @@ export const DASHBOARD_HTML = `<!doctype html>
       #approvalStack{padding:0 12px;max-height:42vh;max-height:42dvh}
       .comp{padding:8px 10px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
       .hint{display:none}
-      .composer textarea,.task-form input,.skill-form input,.skill-form select,.mcp-form input,.mcp-form textarea,.palette input{font-size:16px}
-      .drawer{top:auto;left:0;right:0;bottom:0;width:auto;max-height:80vh;max-height:80dvh;border-radius:14px 14px 0 0;padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+      .composer textarea,.task-form input,.skill-form input,.skill-form select,.mcp-form input,.mcp-form textarea,.palette input,.form input,.form select,.form textarea{font-size:16px}
       .mcp-form{grid-template-columns:76px minmax(0,1fr)}
+      .form{grid-template-columns:minmax(0,1fr);max-width:none}
+      .form .note{grid-column:1}
       .palette{top:8vh;top:8dvh;width:min(580px,94vw)}
-      .overlay-card{width:min(860px,94vw)}
+      .files-frame{height:calc(100vh - 262px);height:calc(100dvh - 262px)}
+      .cat{grid-template-columns:minmax(0,1fr) minmax(0,160px) 18px}
+      .ses{grid-template-columns:minmax(0,1fr) 48px 118px 26px}
+      .ses .mo{display:none}
     }
-    @media(max-width:560px){
+    @media(max-width:640px){
       .tok{display:none}
       .cpill#skillsPill{display:none}
       .title{font-size:13px}
-      .rail-body{padding:12px 14px 18px}
+      .exec{padding:0 10px;gap:8px}
+      .exec .e-sess{max-width:150px}
+      .cat{grid-template-columns:minmax(0,1fr) 18px}
+      .cat .mo{display:none}
+      .ses{grid-template-columns:minmax(0,1fr) 44px 24px}
+      .ses .tagm:nth-child(3){display:none}
     }
 
 </style>
 </head>
 <body>
   <div class="app" id="app" style='--mark:url("data:image/png;base64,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")'>
-    <aside class="side" id="sidePanel" aria-label="Sessions and workspace">
-      <div class="side-top">
+    <nav class="rail" id="navRail" aria-label="Sections">
+      <div class="rail-top">
         <img class="mark" src="data:image/png;base64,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" alt="BrosAI">
         <span class="word" aria-label="BrosAI">bros<i>ai</i></span>
-        <!-- Widget control button (minimize/expand) -->
-        <button class="widget-control" id="widgetControl" aria-label="Minimize chat" title="Minimize chat">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 12h8M12 8v8"/>
-          </svg>
-        </button>
         <span class="ver" title="BrosAI version">v__BROSAI_VERSION__</span>
-        <button class="collapse" id="collapseSide" aria-label="Hide sidebar" title="Hide sidebar">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M14.5 4.5v15"></path></svg>
+      </div>
+      <div class="rail-group">
+        <button class="rail-btn on" data-page="chat" aria-label="Chat" title="Chat">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5a2 2 0 0 1-2 2H8.5L4 20V5.5a2 2 0 0 1 2-2h12.5a2 2 0 0 1 2 2z"></path></svg>
+          <span class="rb-badge hidden" id="apprBadge">0</span>
+        </button>
+        <button class="rail-btn" data-page="sessions" aria-label="Sessions" title="Sessions">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.2"></circle><path d="M12 7.6V12l3.1 1.9"></path></svg>
+        </button>
+        <button class="rail-btn" data-page="mcp" aria-label="MCP servers" title="MCP servers">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 20.4 8v8L12 20.4 3.6 16V8z"></path><path d="M12 12v8.4M3.6 8 12 12l8.4-4"></path></svg>
+        </button>
+        <button class="rail-btn" data-page="providers" aria-label="Providers and models" title="Providers &amp; models">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h8.5M18.5 7.5H20M4 16.5h3.5M13.5 16.5H20"></path><circle cx="15.5" cy="7.5" r="2.4"></circle><circle cx="10.5" cy="16.5" r="2.4"></circle></svg>
+        </button>
+        <span class="rail-sep" role="presentation"></span>
+        <button class="rail-btn" data-page="skills" aria-label="Skills" title="Skills">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.6A2 2 0 0 1 6 3.6h5v16.8H6a2 2 0 0 1-2-2z"></path><path d="M20 5.6a2 2 0 0 0-2-2h-5v16.8h5a2 2 0 0 0 2-2z"></path></svg>
+        </button>
+        <button class="rail-btn" data-page="files" aria-label="Files and artifacts" title="Files">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>
+        </button>
+        <button class="rail-btn" data-page="tools" aria-label="Tools and usage" title="Tools &amp; usage">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12.5h3.4l2.3-6.2 3.2 11.4 2.3-5.2H21"></path></svg>
+        </button>
+        <button class="rail-btn" data-page="checkpoints" aria-label="Checkpoints" title="Checkpoints">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 12a8.4 8.4 0 1 0 2.6-6.1"></path><path d="M3.6 4.8v4.2h4.2"></path><path d="M12 8.2V12l2.9 1.8"></path></svg>
         </button>
       </div>
-      <button class="new" id="newChat">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg>
-        New chat
-      </button>
-      <button class="nav" id="searchChats">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.4"></circle><path d="m15.8 15.8 4 4"></path></svg>
-        <span>Search chats</span>
-        <span class="kbd">Ctrl K</span>
-      </button>
-      <div class="label"><span>Chats</span><span id="chatCount">0</span></div>
-      <div class="chats" id="sessions"></div>
-      <div class="ws">
-        <div class="ws-path mono" id="cwd" title="~">~</div>
-        <div class="ws-acts">
-          <button id="diffBtn" title="Changes since last checkpoint">Diff</button>
-          <button id="undoBtn" title="Restore previous checkpoint">Undo</button>
-        </div>
-      </div>
-      <div class="user">
-        <span class="av" id="userAv">BR</span>
-        <div style="min-width:0;flex:1">
-          <div class="user-nm" id="userName">workspace</div>
-          <div class="user-sub" id="hostAddr">127.0.0.1</div>
-        </div>
-        <button class="ib" id="signOut" title="Sign out" aria-label="Sign out" style="flex:0 0 auto">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 12H4M10 8l-4 4 4 4"></path><path d="M20 4v16"></path></svg>
+      <div class="rail-foot">
+        <button class="rail-btn" id="railCwd" aria-label="Change workspace" title="Workspace">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>
         </button>
+        <button class="rail-op" data-page="operator" id="railAv" aria-label="Operator" title="Operator">BR</button>
       </div>
-    </aside>
+    </nav>
 
     <main class="main">
       <header class="top">
-        <button class="ib chats-btn" id="chatsToggle" aria-label="Show chats" aria-expanded="false" aria-controls="sidePanel" title="Chats">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6.5h16M4 12h11M4 17.5h7"></path></svg>
+        <button class="wsline" id="cwd" title="Change workspace">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;color:var(--dim)"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>
+          <span class="nm" id="wsName">workspace</span>
+          <span class="pth" id="wsPath">~</span>
         </button>
         <span class="title" id="sessionTitle">New chat</span>
         <span class="conn" id="connection" title="Connection"></span>
-        <select class="provider-select" id="provider" title="Provider"></select>
+        <span class="spacer"></span>
+        <button class="modelbox" id="providerBox" title="Providers &amp; models — open settings">
+          <span class="p" id="providerNameBox">provider</span>
+          <span class="m" id="modelNameBox">model</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;color:var(--dim)"><path d="m9 6 6 6-6 6"></path></svg>
+        </button>
         <div class="seg" id="mode"><button data-mode="act" class="on">Act</button><button data-mode="plan">Plan</button></div>
-        <button class="ib" id="activityToggle" aria-expanded="true" aria-controls="railPanel" title="Toggle session panel">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M15 4.5v15"></path></svg>
+        <button class="ib" id="paletteOpen" title="Search chats and commands (Ctrl K)" aria-label="Search chats and commands">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.4"></circle><path d="m15.8 15.8 4 4"></path></svg>
         </button>
-        <button class="ib" id="filesToggle" title="Files & artifacts">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>
-        </button>
-        <button class="ib" id="mcpToggle" title="MCP servers">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 20.4 8v8L12 20.4 3.6 16V8z"></path><path d="M12 12v8.4M3.6 8 12 12l8.4-4"></path></svg>
-        </button>
-        <button class="ib" id="connToggle" title="Connections" aria-expanded="false">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>
+        <button class="ib" id="newChatTop" title="New chat" aria-label="New chat">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"></path></svg>
         </button>
       </header>
       <div class="mode-banner" id="modeBanner">Plan mode — read-only tools only</div>
+      <section class="page" id="page-chat" aria-label="Chat">
       <div class="messages" id="messages">
         <div class="empty" id="empty">
           <div>
@@ -464,124 +552,205 @@ export const DASHBOARD_HTML = `<!doctype html>
           </div>
         </div>
       </div>
+      </section>
+
+      <section class="page hidden" id="page-sessions" aria-label="Sessions">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head">
+            <h2>Sessions</h2><span class="meta" id="chatCount">0</span>
+            <span class="spacer"></span>
+            <button class="pill" id="searchChats">Search</button>
+            <button class="pill" id="newChat">New chat</button>
+          </div>
+          <div class="tbl-head ses"><span>Session</span><span>Turns</span><span>Updated</span><span>Model</span><span></span></div>
+          <div id="sessions"></div>
+        </div></div>
+      </section>
+
+      <section class="page hidden" id="page-mcp" aria-label="MCP servers">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head">
+            <h2>MCP servers</h2><span class="meta" id="mcpPageCount"></span>
+            <span class="spacer"></span>
+          </div>
+          <div class="mcp-grid" id="mcpPageList"></div>
+          <div class="sec">
+            <div class="sec-h"><h3>Add server</h3><span class="sub">Paste the config from the server docs, a wrapped <span class="mono">{ "mcpServers": … }</span>, or a bare command.</span></div>
+            <div class="form" style="grid-template-columns:118px minmax(0,1fr);max-width:820px">
+              <label for="mName">Name</label>
+              <input id="mName" placeholder="auto">
+              <label for="mCfg">Config</label>
+              <textarea id="mCfg" rows="4" placeholder='{"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"…"}} or {"url":"https://…/mcp","headers":{…}} or: npx -y @modelcontextprotocol/server-fetch'></textarea>
+              <span></span>
+              <div class="grp"><button class="btn primary" id="mAdd">Connect</button><span class="meta" id="mMsg" style="font-size:11.5px;color:var(--muted)"></span></div>
+            </div>
+          </div>
+        </div></div>
+      </section>
+
+      <section class="page hidden" id="page-providers" aria-label="Providers and models">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head">
+            <h2>Providers &amp; models</h2><span class="meta" id="provCount"></span>
+            <span class="spacer"></span>
+          </div>
+          <div class="sec first">
+            <div class="sec-h"><h3>Catalog</h3><span class="sub">Key source: config file, environment variable, or none required</span></div>
+            <div class="tbl-head cat"><span>Provider</span><span>Key</span><span>Model</span><span></span></div>
+            <div id="provList"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><h3 id="provFormTitle">Provider settings</h3><span class="sub" id="provFormSub"></span></div>
+            <div class="form">
+              <label for="pProvider">Provider</label>
+              <select id="pProvider"></select>
+              <label for="pName">Name</label>
+              <input id="pName" placeholder="Colibri">
+              <label for="pUrl">Base URL</label>
+              <input id="pUrl" placeholder="http://localhost:8000/v1">
+              <label for="pKey">API key</label>
+              <input id="pKey" type="password" placeholder="leave blank to keep" autocomplete="off">
+              <label for="pModel">Model</label>
+              <div class="grp">
+                <input id="pModel" list="pModelList" placeholder="model id" autocomplete="off">
+                <button class="btn tiny" id="pFetch">Fetch models</button>
+              </div>
+              <datalist id="pModelList"></datalist>
+              <span></span>
+              <div class="grp"><button class="btn primary" id="pSave">Save &amp; use</button><span class="meta" id="pMsg" style="font-size:11.5px;color:var(--muted)"></span></div>
+              <div class="note">Saves provider settings and switches to it.</div>
+            </div>
+          </div>
+        </div></div>
+      </section>
+
+      <section class="page hidden" id="page-skills" aria-label="Skills">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head"><h2>Skills</h2><span class="meta" id="skillCount">0</span><span class="spacer"></span></div>
+          <div class="sec first">
+            <div class="sec-h"><h3>Installed</h3><span class="sub">Global loads from <span class="mono">~/.brosai/skills</span>, project from <span class="mono">.brosai/skills</span></span></div>
+            <div id="skillsList"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><h3>Install skill</h3></div>
+            <div class="form">
+              <label for="skName">Name</label>
+              <input id="skName" placeholder="skill name (optional)">
+              <label for="skScope">Scope</label>
+              <select id="skScope"><option value="global">global (~/.brosai)</option><option value="project">project (.brosai/skills)</option></select>
+              <label for="skFile">SKILL.md</label>
+              <input id="skFile" type="file" accept=".md,.markdown,.txt">
+              <span></span>
+              <div class="grp"><button class="btn primary" id="skUpload">Upload</button><span class="meta" id="skMsg" style="font-size:11.5px;color:var(--muted)"></span></div>
+            </div>
+          </div>
+        </div></div>
+      </section>
+
+      <section class="page hidden" id="page-files" aria-label="Files and artifacts">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head">
+            <h2>Files</h2><span class="meta" id="filesPageCount"></span>
+            <span class="spacer"></span>
+            <button class="pill" id="filesRefresh">Refresh</button>
+          </div>
+          <div class="files-frame">
+            <div class="files-list">
+              <div class="files-search"><input id="filesSearch" placeholder="Filter files…" autocomplete="off"></div>
+              <div class="files-items" id="filesItems"></div>
+            </div>
+            <div class="files-prev">
+              <div class="files-prev-head"><span class="fp" id="filesPrevPath">Select a file</span></div>
+              <div class="files-prev-body" id="filesPrevBody"><div class="files-empty">Pick a file to preview — images and documents render here.</div></div>
+            </div>
+          </div>
+        </div></div>
+      </section>
+
+      <section class="page hidden" id="page-tools" aria-label="Tools and usage">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head">
+            <h2>Tools &amp; usage</h2>
+            <span class="spacer"></span>
+            <span class="meta" id="compactMsg"></span>
+            <button class="pill" id="compactRail">Compact context</button>
+          </div>
+          <div class="sec first">
+            <div class="sec-h"><h3>Context</h3><em id="ctxPct">—</em></div>
+            <div class="bar"><i id="ctxFill"></i></div>
+            <div class="bar-n"><span id="ctxUsed">—</span><span id="ctxTotal">—</span></div>
+            <div class="ug" id="usageGrid"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><h3>Tasks</h3><em id="taskCount">0</em></div>
+            <div id="railTasks"></div>
+            <div class="task-form"><input id="todoIn" placeholder="Add a task…" autocomplete="off"><button id="todoAdd">Add</button></div>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><h3>Tool stats</h3><em id="toolStatCount">0</em></div>
+            <div id="toolStatsRail"></div>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><h3>Activity</h3><em id="actCount">0</em></div>
+            <div id="activityRail"></div>
+          </div>
+        </div></div>
+      </section>
+
+      <section class="page hidden" id="page-checkpoints" aria-label="Checkpoints">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head">
+            <h2>Checkpoints</h2>
+            <span class="spacer"></span>
+            <button class="pill" id="diffBtn">Refresh diff</button>
+            <button class="pill" id="undoBtn">Undo last turn</button>
+          </div>
+          <pre class="diffbox mono" id="diffBody">No diff loaded.</pre>
+        </div></div>
+      </section>
+
+      <section class="page hidden" id="page-operator" aria-label="Operator">
+        <div class="page-scroll"><div class="page-in">
+          <div class="page-head">
+            <span class="av" id="userAv" style="width:28px;height:28px;font-size:10px">BR</span>
+            <h2>Operator</h2>
+            <span class="spacer"></span>
+            <button class="pill" id="signOut">Sign out</button>
+          </div>
+          <div class="sec first">
+            <div class="sec-h"><h3>This device</h3><span class="sub" id="opAuth">localhost</span></div>
+            <dl style="margin:0">
+              <div class="kv"><dt>Workspace</dt><dd id="userName">workspace</dd></div>
+              <div class="kv"><dt>Path</dt><dd class="mono" id="opPath">~</dd></div>
+              <div class="kv"><dt>Host</dt><dd class="mono" id="hostAddr">127.0.0.1</dd></div>
+              <div class="kv"><dt>Version</dt><dd class="mono">v__BROSAI_VERSION__</dd></div>
+              <div class="kv"><dt>This session</dt><dd class="mono" id="opSpend">$0.00</dd></div>
+            </dl>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><h3>Workspace</h3></div>
+            <button class="btn" id="opCwd">Change directory…</button>
+          </div>
+          <div class="sec">
+            <div class="sec-h"><h3>Legal</h3></div>
+            <div class="grp"><a class="btn" href="/privacy" target="_blank" rel="noopener">Privacy</a><a class="btn" href="/terms" target="_blank" rel="noopener">Terms</a></div>
+          </div>
+        </div></div>
+      </section>
+
+      <div class="exec" id="execStrip">
+        <span class="e-sess" id="execSession">New chat</span>
+        <span class="e-k">tool</span><span class="e-v" id="execTool">—</span>
+        <span class="e-k">approvals</span><span class="e-v warn" id="execApprovals">0</span>
+        <span class="e-k">questions</span><span class="e-v" id="execQuestions">0</span>
+        <span class="spacer"></span>
+        <button class="estop hidden" id="execStop">Stop</button>
+      </div>
     </main>
 
-    <aside class="rail" id="railPanel" aria-label="Session">
-      <div class="rail-head">
-        <span class="t">Session</span>
-        <button class="x" id="railClose" aria-label="Hide panel" title="Hide panel">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"></path></svg>
-        </button>
-      </div>
-      <div class="rail-body">
-        <dl style="margin:0">
-          <div class="row"><dt>Provider</dt><dd id="rProvider">—</dd></div>
-          <div class="row"><dt>Model</dt><dd class="mono" id="rModel">—</dd></div>
-          <div class="row"><dt>Mode</dt><dd id="rMode">Act</dd></div>
-          <div class="row"><dt>Session</dt><dd class="mono" id="rSession">new</dd></div>
-          <div class="row"><dt>Workspace</dt><dd class="mono" id="workspacePath" title="~">~</dd></div>
-        </dl>
-        <div class="sect">
-          <div class="sect-h"><span>Context</span><em id="ctxPct">—</em></div>
-          <div class="bar"><i id="ctxFill"></i></div>
-          <div class="bar-n"><span id="ctxUsed">—</span><span id="ctxTotal">—</span></div>
-          <div class="ug" id="usageGrid"></div>
-        </div>
-        <div class="sect">
-          <div class="sect-h"><span>Tasks</span><em id="taskCount">0</em></div>
-          <div id="railTasks"><div class="empty-note">No tasks in this turn</div></div>
-          <div class="task-form"><input id="todoIn" placeholder="Add a task…" autocomplete="off"><button id="todoAdd">Add</button></div>
-        </div>
-        <div class="sect">
-          <div class="sect-h"><span>MCP servers</span><em id="mcpCount">0</em></div>
-          <div id="mcpRail"></div>
-          <button class="wide" id="mcpManage">Manage servers</button>
-        </div>
-        <div class="sect">
-          <div class="sect-h"><span>Tool stats</span><em id="toolStatCount">0</em></div>
-          <div id="toolStatsRail"></div>
-        </div>
-        <div class="sect">
-          <div class="sect-h"><span>Skills</span><em id="skillCount">0</em></div>
-          <div id="skillsRail"></div>
-          <div class="skill-form">
-            <input id="skName" placeholder="skill name (optional)">
-            <select id="skScope"><option value="global">global (~/.brosai)</option><option value="project">project (.brosai/skills)</option></select>
-            <input id="skFile" type="file" accept=".md,.markdown,.txt">
-            <button class="wide" id="skUpload">Upload SKILL.md</button>
-            <div class="empty-note" id="skMsg"></div>
-          </div>
-        </div>
-        <div class="sect">
-          <div class="sect-h"><span>Activity</span><em id="actCount">0</em></div>
-          <div id="activityRail"></div>
-        </div>
-        <button class="wide" id="compactRail">Compact context</button>
-      </div>
-    </aside>
+    <!-- session detail moved into dedicated pages -->
   </div>
 
-  <div class="scrim hidden" id="scrim"></div>
-  <div class="overlay hidden" id="filesPage">
-    <div class="overlay-card files-page-card">
-      <div class="overlay-head"><strong>Files</strong><span class="muted" id="filesPageCount"></span>
-        <span style="flex:1"></span>
-        <button class="icon-btn" id="filesRefresh">Refresh</button>
-        <button class="icon-btn" id="filesPageClose">Close</button>
-      </div>
-      <div class="files-wrap">
-        <div class="files-list">
-          <div class="files-search"><input id="filesSearch" placeholder="Filter files…" autocomplete="off"></div>
-          <div class="files-items" id="filesItems"></div>
-        </div>
-        <div class="files-prev">
-          <div class="files-prev-head"><span class="fp" id="filesPrevPath">Select a file</span></div>
-          <div class="files-prev-body" id="filesPrevBody"><div class="files-empty">Pick a file to preview — images and documents render here.</div></div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="overlay hidden" id="mcpPage">
-    <div class="overlay-card mcp-page-card">
-      <div class="overlay-head"><strong>MCP servers</strong><span class="muted" id="mcpPageCount"></span><button class="icon-btn" id="mcpPageClose">Close</button></div>
-      <div class="overlay-body">
-        <div class="mcp-grid" id="mcpPageList"></div>
-        <div class="mcp-form" style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
-          <label>Name</label><input id="mName" placeholder="auto">
-          <label>Config</label><textarea id="mCfg" rows="4" placeholder='Paste the server config from its docs, e.g. {"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"…"}} or {"url":"https://…/mcp","headers":{…}} — or just a command like: npx -y @modelcontextprotocol/server-fetch'></textarea>
-          <span></span><div><button class="icon-btn" id="mAdd">Connect</button> <span class="muted" id="mMsg"></span></div>
-        </div>
-      </div>
-    </div>
-  </div>
-  <div class="drawer hidden" id="provDrawer">
-    <div class="drawer-head"><strong>Provider settings</strong><button class="icon-btn" id="provClose">Close</button></div>
-    <div class="mcp-form" style="grid-template-columns:76px minmax(0,1fr)">
-      <label>Provider</label><select id="pProvider"></select>
-      <label>Name</label><input id="pName" placeholder="Colibri">
-      <label>Base URL</label><input id="pUrl" placeholder="http://localhost:8000/v1">
-      <label>API key</label><input id="pKey" type="password" placeholder="leave blank to keep">
-      <label>Model</label><input id="pModel" list="pModelList" placeholder="model id" autocomplete="off"><datalist id="pModelList"></datalist>
-      <label></label><div><button class="icon-btn" id="pFetch">Fetch models</button> <button class="icon-btn" id="pSave">Save &amp; use</button> <span class="muted" id="pMsg"></span></div>
-    </div>
-    <div class="empty-note" style="margin-top:8px">Saves provider settings and switches to it.</div>
-  </div>
-  <div class="drawer hidden" id="connDrawer">
-    <div class="drawer-head"><strong>Connections</strong><button class="icon-btn" id="connClose">Close</button></div>
-    <div class="conn-sec">Account</div>
-    <div id="connAccount"></div>
-    <div class="conn-sec">Providers</div>
-    <div id="connProviders"></div>
-    <div class="conn-sec">MCP servers</div>
-    <div id="connMcp"></div>
-    <div style="padding:10px 15px"><button class="icon-btn" id="connManageMcp">Manage MCP servers</button></div>
-  </div>
-  <div class="overlay hidden" id="diffOverlay">
-    <div class="overlay-card">
-      <div class="overlay-head"><strong>Workspace diff</strong><button class="icon-btn" id="diffClose">Close</button></div>
-      <div class="overlay-body"><pre id="diffBody" class="mono"></pre></div>
-    </div>
-  </div>
   <div class="palette hidden" id="palette">
     <input id="palInput" placeholder="Search chats and commands…" autocomplete="off">
     <div class="pal-list" id="palList"></div>
@@ -610,15 +779,35 @@ export const DASHBOARD_HTML = `<!doctype html>
       return MONTHS[d.getMonth()]+' '+d.getDate()+' · '+hh+':'+mm+(tail?' · '+tail:'');
     }
     function setText(id,v){const el=$(id);if(el)el.textContent=v}
-    function setTitle(t){t=t||'';setText('sessionTitle',t||'New chat');setText('rSession',t||'new');document.title=t?t+' · BrosAI':'BrosAI Dashboard'}
+    function setTitle(t){t=t||'';setText('sessionTitle',t||'New chat');setText('execSession',t||'New chat');document.title=t?t+' · BrosAI':'BrosAI Dashboard'}
+    const PAGES=['chat','sessions','mcp','providers','skills','files','tools','checkpoints','operator'];
+    let page='chat',filesLoaded=false;
+    function showPage(next){
+      if(!PAGES.includes(next))next='chat';
+      page=next;
+      for(const k of PAGES){const el=$('page-'+k);if(el)el.classList.toggle('hidden',k!==next)}
+      document.querySelectorAll('[data-page]').forEach(b=>{
+        const on=b.dataset.page===next;
+        b.classList.toggle('on',on);
+        if(b.classList.contains('rail-btn'))b.setAttribute('aria-current',on?'page':'false');
+      });
+      if(next==='sessions')loadSessions(currentFile);
+      else if(next==='mcp')getState();
+      else if(next==='skills')loadSkills();
+      else if(next==='files'){if(!filesLoaded){filesLoaded=true;openFiles()}}
+      else if(next==='tools'){renderRail();loadToolStats()}
+      else if(next==='checkpoints')loadDiff();
+      else if(next==='chat')setTimeout(()=>input.focus(),0);
+    }
+    function setStop(on){$('stop').classList.toggle('hidden',!on);$('execStop').classList.toggle('hidden',!on)}
     async function api(path,options){const r=await fetch(path,options);let d={};try{d=await r.json()}catch{}if(!r.ok)d.error=d.error||\`HTTP \${r.status}\`;return d}
     function fmtTok(n){return n>=1000?(n/1000).toFixed(1)+'k':String(n)}
-    function fmtUsage(){setText('usageTop',\`\${fmtTok(usage.input+usage.output)} tok · $\${(usage.cost||0).toFixed(2)}\`);renderRail()}
+    function fmtUsage(){const cost=\`$\${(usage.cost||0).toFixed(2)}\`;setText('usageTop',\`\${fmtTok(usage.input+usage.output)} tok · \${cost}\`);setText('opSpend',cost);renderRail()}
     async function loadSkills(){try{const r=await api('/api/skills');skills=r.skills||[]}catch{skills=[]}renderSkills()}
     function renderSkills(){
       setText('skillCount',skills.length);
       setText('skillsPillText',skills.length?skills.length+' skills':'skills');
-      $('skillsRail').innerHTML=skills.length?skills.map(k=>\`<div class="item"><span class="txt"><span class="nm">\${esc(k.name)}</span><span class="sub">\${esc(k.scope||'project')}\${k.description?' · '+esc(String(k.description).slice(0,70)):''}</span></span><button class="del" data-sk="\${esc(k.name)}" title="Remove skill" aria-label="Remove \${esc(k.name)}">×</button></div>\`).join(''):'<div class="empty-note">No skills installed</div>'
+      $('skillsList').innerHTML=skills.length?skills.map(k=>\`<div class="item"><span class="txt"><span class="nm">\${esc(k.name)}</span><span class="sub">\${esc(k.scope||'project')}\${k.description?' · '+esc(String(k.description).slice(0,90)):''}</span></span><button class="del" data-sk="\${esc(k.name)}" title="Remove skill" aria-label="Remove \${esc(k.name)}">×</button></div>\`).join(''):'<div class="empty-note">No skills installed</div>'
     }
     async function getState(){
       try{
@@ -626,39 +815,41 @@ export const DASHBOARD_HTML = `<!doctype html>
         $('connection').style.background='var(--accent-hi)';
         providers=s.providers||[];
         {const sel=$('pProvider'),cur=sel.value;sel.innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}">\${esc(p.name)}</option>\`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;}
-        $('provider').innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}" \${p.active?'selected':''}>\${esc(p.name)}\${p.model?' · '+esc(p.model):''}</option>\`).join('');
         const act=providers.find(p=>p.active)||{};
         setText('modelPill',act.model||act.name||'model');
-        setText('rProvider',act.name||'—');
-        setText('rModel',act.model||'—');
+        setText('providerNameBox',act.name||'provider');
+        setText('modelNameBox',act.model||'—');
+        renderProviders();
         const cwd=s.cwd||'~';window._cwd=cwd;
-        const cwdEl=$('cwd');cwdEl.textContent=cwd;cwdEl.title=cwd;
-        const ws=$('workspacePath');ws.textContent=baseName(cwd);ws.title=cwd;
+        $('cwd').title=cwd;
+        setText('wsName',baseName(cwd));setText('wsPath',cwd);setText('opPath',cwd);
         setText('userName',baseName(cwd));
-        setText('userAv',(baseName(cwd)||'BR').slice(0,2).toUpperCase());
+        const initials=(baseName(cwd)||'BR').slice(0,2).toUpperCase();
+        setText('userAv',initials);setText('railAv',initials);
         setText('hostAddr',location.host||'127.0.0.1');
+        setText('opAuth',{local:'This device (localhost)',google:'Signed in with Google',token:'Access token'}[s.auth]||s.auth||'—');
         if(s.sessionFile&&s.sessionFile!==currentFile)loadSessions(s.sessionFile);
         if(s.sessionFile&&$('sessionTitle').dataset.fixed!=='1'){$('sessionTitle').dataset.fixed='1';setTitle((sessions.find(x=>x.file===s.sessionFile)?.title)||sessionLabel(s.sessionFile))}
         setMode(s.mode);ctx=s.context||null;renderRail();
-        setText('mcpCount',(s.mcp||[]).length);
         window._mcpMs=s.mcp||[];
         renderMcpPage(window._mcpMs);
-        $('mcpRail').innerHTML=(s.mcp||[]).length?(s.mcp||[]).map(m=>\`<button class="item" title="Manage \${esc(m.name)}"><span class="d"></span><span class="txt"><span class="nm">\${esc(m.name)}</span><span class="sub">\${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span></button>\`).join(''):'<div class="empty-note">No servers connected</div>';
-        renderConn(s);
-        api('/api/toolstats').then(r=>{if(!r.error)renderToolStats(r.tools||[])}).catch(()=>{});
+        loadToolStats();
       }catch{$('connection').style.background='var(--red)'}
     }
-    function renderConn(s){
-      const authLabel={local:'This device (localhost)',google:'Signed in with Google',token:'Access token'}[s.auth]||s.auth||'—';
-      $('connAccount').innerHTML=\`<div class="drawer-row"><span><strong>Session</strong><br><span class="muted">\${esc(authLabel)}</span></span><span><button class="danger-btn" id="connSignOut">Sign out</button></span></div>\`;
-      const ps=s.providers||[];
-      $('connProviders').innerHTML=ps.length?ps.map(p=>\`<div class="drawer-row"><span><span class="conn-dot" \${p.active?'':'style="background:var(--line2)"'}></span><strong>\${esc(p.name)}</strong>\${p.active?' <span class="muted">(active)</span>':''}<br><span class="muted mono">\${esc(p.model||'')}</span></span><span><button class="icon-btn" data-cfgp="\${esc(p.id)}">Configure</button></span></div>\`).join(''):'<div class="muted" style="padding:4px 15px 10px">No providers</div>';
-      const ms=s.mcp||[];
-      $('connMcp').innerHTML=ms.length?ms.map((m,i)=>\`<div class="drawer-row"\${m.disabled?' style="opacity:.55"':''}><span><strong>\${esc(m.name)}</strong>\${m.disabled?' <span class="muted">(disabled)</span>':' <span class="conn-dot"></span>'}<br><span class="muted mono">\${esc(m.url||((m.command||'')+' '+(m.args||[]).join(' ')))}</span></span><span><button class="danger-btn" data-ctg="\${i}" style="margin-right:6px">\${m.disabled?'Enable':'Disable'}</button><button class="danger-btn" data-crm="\${i}">Remove</button></span></div>\`).join(''):'<div class="muted" style="padding:4px 15px 10px">No MCP servers configured</div>';
-      $('connSignOut').onclick=async()=>{await api('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});location.reload()};
-      $('connProviders').querySelectorAll('[data-cfgp]').forEach(b=>b.onclick=()=>{closeSheets();$('pProvider').value=b.dataset.cfgp;fillProv();$('provDrawer').classList.remove('hidden')});
-      $('connMcp').addEventListener('click',async e=>{const tg=e.target.closest('[data-ctg]');if(tg){const name=ms[Number(tg.dataset.ctg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-crm]');if(!b)return;const name=ms[Number(b.dataset.crm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
+    function renderProviders(){
+      setText('provCount',providers.length?providers.length+' providers':'');
+      const list=$('provList');if(!list)return;
+      list.innerHTML=providers.length?providers.map(p=>\`<button class="tbl-row cat \${p.active?'on':''}" data-pid="\${esc(p.id)}" title="\${esc(p.id)}">
+        <span class="nm">\${esc(p.name||p.id)}\${p.active?' <span class="onmark">active</span>':''}</span>
+        <span class="mo">\${esc(p.model||'—')}</span>
+        <span style="color:var(--dim);font-family:var(--mono);font-size:13px;text-align:right">›</span>
+      </button>\`).join(''):'<div class="empty-note">No providers configured</div>';
     }
+    $('provList').addEventListener('click',e=>{
+      const b=e.target.closest('[data-pid]');if(!b)return;
+      $('pProvider').value=b.dataset.pid;fillProv();
+    });
+    function loadToolStats(){return api('/api/toolstats').then(r=>{if(!r.error)renderToolStats(r.tools||[])}).catch(()=>{})}
     function renderToolStats(tools){
       setText('toolStatCount',tools.length);
       $('toolStatsRail').innerHTML=tools.length?tools.slice(0,8).map(t=>{
@@ -672,7 +863,6 @@ export const DASHBOARD_HTML = `<!doctype html>
       document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
       $('mode').classList.toggle('plan-on',mode==='plan');
       $('modeBanner').classList.toggle('show',mode==='plan');
-      setText('rMode',mode==='plan'?'Plan':'Act');
     }
     function renderRail(){
       const pct=ctx&&ctx.window?Math.min(100,Math.round(ctx.tokens/ctx.window*100)):0;
@@ -696,7 +886,6 @@ export const DASHBOARD_HTML = `<!doctype html>
         }
       }
     }
-    $('provider').onchange=async()=>{const r=await api('/api/provider',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:$('provider').value})});if(r.error)addError(r.error);getState()};
     document.querySelectorAll('#mode button').forEach(b=>b.onclick=async()=>{await api('/api/mode',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:b.dataset.mode})});setMode(b.dataset.mode)});
     function addError(text){hideEmpty();const d=document.createElement('div');d.className='message assistant';d.innerHTML=\`<div class="muted" style="font-size:11.5px;margin-bottom:2px">Error</div><div style="color:var(--red)">\${esc(text)}</div>\`;messages.appendChild(d);scroll()}
     function addNote(text){hideEmpty();const d=document.createElement('div');d.className='message assistant';d.innerHTML=\`<div class="muted" style="font-size:12px">\${esc(text)}</div>\`;messages.appendChild(d);scroll()}
@@ -735,7 +924,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       if($('sessionTitle').dataset.fixed!=='1'){const t=$('sessionTitle');t.dataset.fixed='1';setTitle(text.slice(0,64).replace(/\\s+/g,' '))}
       const u=document.createElement('div');u.className='message user';u.innerHTML=\`<div class="bubble">\${esc(text)}</div>\`;messages.appendChild(u);
       const ai=addAssistantText();activity.unshift({name:'Turn',detail:text.slice(0,100),time:Date.now()});renderRail();
-      curAbort=new AbortController();localTurn=true;$('stop').classList.remove('hidden');$('send').disabled=true;
+      curAbort=new AbortController();localTurn=true;setStop(true);$('send').disabled=true;
       let reply='';
       try{
         const r=await fetch('/api/message',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text,stream:true}),signal:curAbort.signal});
@@ -744,7 +933,7 @@ export const DASHBOARD_HTML = `<!doctype html>
         for(;;){const x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});
           let i;while((i=buf.indexOf('\\n\\n'))>=0){const fr=buf.slice(0,i);buf=buf.slice(i+2);const ev=(fr.match(/^event: (.*)$/m)||[])[1];const dt=(fr.match(/^data: (.*)$/m)||[])[1];if(!ev||dt===undefined)continue;let d={};try{d=JSON.parse(dt)}catch{continue}
             if(ev==='text'){reply+=d.delta||'';ai.textContent=reply;scroll()}
-            else if(ev==='tool_start'){const card=toolCard(d.name,d.args);ai.parentElement.insertBefore(card,ai);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
+            else if(ev==='tool_start'){setText('execTool',d.name);const card=toolCard(d.name,d.args);ai.parentElement.insertBefore(card,ai);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
             else if(ev==='tool_end'){const cards=[...ai.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
             else if(ev==='status'){const th=ai.querySelector('.thinking');if(th)th.innerHTML='<span class="td"></span><span class="td"></span><span class="td"></span><span style="margin-left:6px">'+esc(d.text||'')+'</span>'}
             else if(ev==='todos'){todos=(d.todos||[]).map(t=>({text:t.content||t.text,done:t.status==='completed'||t.done,active:t.status==='in_progress'}));renderRail()}
@@ -754,16 +943,18 @@ export const DASHBOARD_HTML = `<!doctype html>
           }
         }
       }catch(e){if(!curAbort?.signal.aborted){ai.classList.remove('streaming');addError(e.message)}}
-      finally{ai.classList.remove('streaming');if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(stopped)</span>';curAbort=null;localTurn=false;$('stop').classList.add('hidden');$('send').disabled=false;pendingImages=0;$('imgChips').innerHTML='';scroll();pollApprovals();getState()}
+      finally{ai.classList.remove('streaming');if(ai.querySelector('.thinking'))ai.innerHTML='<span class="muted">(stopped)</span>';curAbort=null;localTurn=false;setStop(false);$('send').disabled=false;pendingImages=0;$('imgChips').innerHTML='';scroll();pollApprovals();getState()}
     }
-    $('send').onclick=send;$('stop').onclick=()=>{curAbort?.abort();fetch('/api/stop',{method:'POST'}).catch(()=>{});$('stop').classList.add('hidden')};
+    $('send').onclick=send;
+    const stopTurn=()=>{curAbort?.abort();fetch('/api/stop',{method:'POST'}).catch(()=>{});setStop(false)};
+    $('stop').onclick=stopTurn;$('execStop').onclick=stopTurn;
     /* turn watcher: /api/turn/stream replays + tails every server-side turn, so a
        refresh mid-task just reconnects. Ignored while a local send() streams. */
     let localTurn=false,esAi=null,esReply='';
     function esFrame(ev,d){
       if(localTurn)return;
       if(ev==='start'){
-        esReply='';esAi=addAssistantText();$('stop').classList.remove('hidden');
+        esReply='';esAi=addAssistantText();setStop(true);
         const wrap=esAi.closest('.message');
         api('/api/history').then(r=>{
           const list=r.history||[];
@@ -776,7 +967,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       }
       if(!esAi)return;
       if(ev==='text'){esReply+=d.delta||'';esAi.textContent=esReply;scroll()}
-      else if(ev==='tool_start'){const card=toolCard(d.name,d.args);esAi.parentElement.insertBefore(card,esAi);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
+      else if(ev==='tool_start'){setText('execTool',d.name);const card=toolCard(d.name,d.args);esAi.parentElement.insertBefore(card,esAi);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
       else if(ev==='tool_end'){const cards=[...esAi.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
       else if(ev==='status'){const th=esAi.querySelector('.thinking');if(th)th.innerHTML='<span class="td"></span><span class="td"></span><span class="td"></span><span style="margin-left:6px">'+esc(d.text||'')+'</span>'}
       else if(ev==='todos'){todos=(d.todos||[]).map(t=>({text:t.content||t.text,done:t.status==='completed'||t.done,active:t.status==='in_progress'}));renderRail()}
@@ -786,7 +977,7 @@ export const DASHBOARD_HTML = `<!doctype html>
         esAi.classList.remove('streaming');
         if(d.usage){usage.input=d.usage.input||usage.input;usage.output=d.usage.output||usage.output;usage.cost=d.usage.cost||0;fmtUsage()}
         esAi.innerHTML=md(esReply||(d.reply)||'(empty)')+(d.aborted?'<div class="muted" style="font-size:11px;margin-top:4px">■ stopped</div>':'');
-        esAi=null;esReply='';$('stop').classList.add('hidden');
+        esAi=null;esReply='';setStop(false);
         api('/api/history').then(r=>{showEmpty();renderHistory(r.history||[])}).catch(()=>{});getState();
       }
     }
@@ -814,7 +1005,17 @@ export const DASHBOARD_HTML = `<!doctype html>
     }
     function renderSessions(){
       setText('chatCount',sessions.length);
-      $('sessions').innerHTML=sessions.length?sessions.map(s=>\`<div class="session-row"><button class="session \${s.file===currentFile?'active':''}" data-file="\${esc(s.file)}" title="\${esc(s.file)}"><span class="t">\${esc(s.title||sessionLabel(s.file))}</span><span class="n">\${s.turns||0}</span></button><button class="sdel" data-del="\${esc(s.file)}" title="Delete session" aria-label="Delete session">×</button></div>\`).join(''):'<div class="empty-note" style="padding:4px 10px">No saved sessions yet</div>';
+      $('sessions').innerHTML=sessions.length?sessions.map(s=>{
+        const dt=s.updatedAt?new Date(s.updatedAt):null;
+        const when=(dt&&!isNaN(dt))?dt.toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):sessionLabel(s.file);
+        return \`<div class="tbl-row ses \${s.file===currentFile?'on':''}">
+          <button class="nm" data-file="\${esc(s.file)}" title="\${esc(s.file)}" style="background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">\${esc(s.title||sessionLabel(s.file))}\${previewFile===s.file?' <span class="tagm">preview</span>':''}</button>
+          <span class="tagm">\${s.turns||0}</span>
+          <span class="tagm" style="color:var(--dim)">\${esc(when)}</span>
+          <span class="mo">\${esc(s.model||'—')}</span>
+          <button class="sdel" data-del="\${esc(s.file)}" title="Delete session" aria-label="Delete session" style="display:grid">×</button>
+        </div>\`;
+      }).join(''):'<div class="empty-note">No saved sessions yet</div>';
     }
     async function loadSessions(active){try{const r=await api('/api/sessions');sessions=r.sessions||[]}catch{sessions=[]}currentFile=active;renderSessions()}
     async function openSession(file){
@@ -830,42 +1031,42 @@ export const DASHBOARD_HTML = `<!doctype html>
         const p=await api('/api/session/history?file='+encodeURIComponent(file));
         if(p.error||!p.history){addError(r.error);return}
         previewFile=file;showEmpty();renderHistory(p.history);
-        activity=[];todos=[];renderRail();renderSessions();closeSheets();
+        activity=[];todos=[];renderRail();renderSessions();showPage('chat');
         const t=$('sessionTitle');t.dataset.fixed='1';setTitle((sessions.find(x=>x.file===file)?.title)||sessionLabel(file)+' (preview)');
         addError('Agent is busy — showing a read-only preview. Open the chat after the turn finishes to continue it.');
         return;
       }
       previewFile=null;currentFile=file;showEmpty();renderHistory(r.history);
-      activity=[];todos=[];renderRail();renderSessions();closeSheets();
+      activity=[];todos=[];renderRail();renderSessions();showPage('chat');
       const t=$('sessionTitle');t.dataset.fixed='1';setTitle((sessions.find(x=>x.file===file)?.title)||sessionLabel(file));
       getState();
     }
     async function deleteChat(file){if(!file||!confirm('Delete this session? This cannot be undone.'))return;const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'delete',file})});if(r.error){addError(r.error);return}if(currentFile===file){currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail()}await loadSessions(currentFile);getState()}
-    $('sessions').onclick=e=>{const del=e.target.closest('[data-del]');if(del){deleteChat(del.dataset.del);return}const b=e.target.closest('.session');if(b)openSession(b.dataset.file)};
-    $('newChat').onclick=async()=>{previewFile=null;await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'new'})});currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail();renderSessions();closeSheets();input.focus()};
-    $('signOut').onclick=async()=>{await api('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});location.reload()};
-    $('cwd').onclick=async()=>{const cur=$('cwd').title&&$('cwd').title!=='~'?$('cwd').title:$('cwd').textContent;const p=prompt('Workspace directory:',cur);if(!p)return;const r=await api('/api/cwd',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path:p.trim()})});if(r.error||r.ok===false)addError(r.error||'could not change workspace');getState()};
-    /* sheets */
-    const sidePanel=$('sidePanel'),railPanel=$('railPanel'),scrim=$('scrim'),app=$('app');
-    const railSheet=()=>matchMedia('(max-width:1199px)').matches;
-    const sideSheet=()=>matchMedia('(max-width:900px)').matches;
-    function syncSheets(){
-      const open=(sidePanel.classList.contains('open')&&sideSheet())||(railPanel.classList.contains('open')&&railSheet());
-      scrim.classList.toggle('hidden',!open);
-      $('chatsToggle').setAttribute('aria-expanded',String(sidePanel.classList.contains('open')));
-      $('activityToggle').setAttribute('aria-expanded',String(railSheet()?railPanel.classList.contains('open'):!app.classList.contains('rail-off')));
+    $('sessions').onclick=e=>{const del=e.target.closest('[data-del]');if(del){deleteChat(del.dataset.del);return}const b=e.target.closest('.nm[data-file]');if(b)openSession(b.dataset.file)};
+    async function newChat(){
+      previewFile=null;
+      await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'new'})});
+      currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail();renderSessions();setText('execTool','—');
+      showPage('chat');input.focus();
     }
-    function closeSheets(){sidePanel.classList.remove('open');railPanel.classList.remove('open');syncSheets()}
-    $('chatsToggle').onclick=()=>{
-      if(!sideSheet()){app.classList.remove('side-off');syncSheets();return}
-      const next=!sidePanel.classList.contains('open');railPanel.classList.remove('open');sidePanel.classList.toggle('open',next);syncSheets();
-    };
-    $('activityToggle').onclick=()=>{if(railSheet()){const next=!railPanel.classList.contains('open');sidePanel.classList.remove('open');railPanel.classList.toggle('open',next)}else{app.classList.toggle('rail-off')}syncSheets()};
-    $('railClose').onclick=()=>{railPanel.classList.remove('open');app.classList.add('rail-off');syncSheets()};
-    $('collapseSide').onclick=()=>{if(sideSheet()){sidePanel.classList.remove('open')}else{app.classList.add('side-off')}syncSheets()};
-    scrim.onclick=closeSheets;
-    addEventListener('resize',()=>{syncSheets();renderRail()});
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(railSheet()||sideSheet()))closeSheets()});
+    $('newChat').onclick=newChat;
+    $('newChatTop').onclick=newChat;
+    $('signOut').onclick=async()=>{await api('/api/logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});location.reload()};
+    async function changeWorkspace(){
+      const cur=$('cwd').title||'';
+      const p=prompt('Workspace directory:',cur);if(!p)return;
+      const r=await api('/api/cwd',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path:p.trim()})});
+      if(r.error||r.ok===false)addError(r.error||'could not change workspace');
+      getState();
+    }
+    $('cwd').onclick=changeWorkspace;
+    $('railCwd').onclick=changeWorkspace;
+    $('opCwd').onclick=changeWorkspace;
+    /* navigation */
+    document.querySelectorAll('[data-page]').forEach(b=>{b.onclick=()=>showPage(b.dataset.page)});
+    $('providerBox').onclick=()=>showPage('providers');
+    $('paletteOpen').onclick=()=>palOpen();
+    addEventListener('resize',()=>renderRail());
     /* images */
     $('attach').onclick=()=>$('file').click();
     $('file').onchange=async()=>{const files=[...$('file').files];$('file').value='';for(const f of files){if(f.size>8*1024*1024){addError(f.name+': over 8MB');continue}const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(f)});const r=await api('/api/image',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data,name:f.name})});if(r.error){addError(r.error);continue}pendingImages=r.count;const c=document.createElement('span');c.className='img-chip';c.textContent=f.name+' ('+r.count+')';$('imgChips').appendChild(c)}};
@@ -881,6 +1082,10 @@ export const DASHBOARD_HTML = `<!doctype html>
       }).join('');
       const aCards=(a||[]).map(x=>\`<div class="approval" data-id="\${x.id}"><div class="approval-head"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4 19.4 7v6c0 4-3.2 6.6-7.4 7.6C7.8 19.6 4.6 17 4.6 13V7Z"></path><path d="M9.2 12.2 11.4 14.4 15 10.6"></path></svg>Approval required<span class="m">\${esc(x.command||x.tool||'shell')}</span></div><pre class="approval-command mono">\${esc(x.cmd)}</pre><div class="approval-actions"><button data-ok="1" data-all="0">Once</button><button class="warn" data-ok="1" data-all="1">All session</button><button class="danger" data-ok="0" data-all="0">Deny</button></div></div>\`).join('');
       const html=qCards+aCards;
+      const nA=(a||[]).length,nQ=(q||[]).length;
+      setText('execApprovals',String(nA));setText('execQuestions',String(nQ));
+      const badge=$('apprBadge');
+      if(badge){badge.textContent=String(nA+nQ);badge.classList.toggle('hidden',nA+nQ===0)}
       // Skip the rebuild when nothing changed — innerHTML wipes the question
       // input's value and focus on every 1s poll otherwise.
       if(html!==lastApprovalHtml){lastApprovalHtml=html;$('approvalStack').innerHTML=html}
@@ -910,10 +1115,7 @@ export const DASHBOARD_HTML = `<!doctype html>
         </div>\`;
       }).join(''):'<div class="muted" style="grid-column:1/-1;padding:8px 0">No MCP servers configured — paste a config below to add one.</div>';
     }
-    const openMcp=()=>{closeSheets();getState();$('mcpPage').classList.remove('hidden')};
-    $('mcpToggle').onclick=openMcp;$('mcpManage').onclick=openMcp;$('mcpRail').onclick=openMcp;
-    $('mcpPageClose').onclick=()=>$('mcpPage').classList.add('hidden');
-    $('mcpPage').addEventListener('click',e=>{if(e.target===$('mcpPage'))$('mcpPage').classList.add('hidden')});
+    const openMcp=()=>{showPage('mcp');getState()};
     /* files / artifacts browser */
     let fileList=[],fileFilter='',fileCur=null;
     const fmtSize=n=>n>=1048576?(n/1048576).toFixed(1)+'M':n>=1024?(n/1024).toFixed(1)+'K':(n||0)+'B';
@@ -956,10 +1158,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('filesItems').addEventListener('click',e=>{const it=e.target.closest('.fitem');if(!it)return;const f=fileList.find(x=>x.p===it.dataset.p);if(f)previewWorkspaceFile(f);renderFiles()});
     $('filesSearch').addEventListener('input',()=>{fileFilter=$('filesSearch').value;renderFiles()});
     $('filesRefresh').onclick=loadFiles;
-    const openFiles=()=>{closeSheets();fileCur=null;fileFilter='';$('filesSearch').value='';$('filesPrevPath').textContent='Select a file';$('filesPrevBody').innerHTML='<div class="files-empty">Pick a file to preview — images and documents render here.</div>';loadFiles();$('filesPage').classList.remove('hidden')};
-    $('filesToggle').onclick=openFiles;
-    $('filesPageClose').onclick=()=>$('filesPage').classList.add('hidden');
-    $('filesPage').addEventListener('click',e=>{if(e.target===$('filesPage'))$('filesPage').classList.add('hidden')});
+    const openFiles=()=>{fileCur=null;fileFilter='';$('filesSearch').value='';$('filesPrevPath').textContent='Select a file';$('filesPrevBody').innerHTML='<div class="files-empty">Pick a file to preview — images and documents render here.</div>';loadFiles()};
     /* Accepts: {"command":..,"args":[..],"env":{..}}, {"url":..,"headers":{..}},
        wrapped forms {"mcpServers":{"name":{..}}} / {"name":{..}}, or a bare command line. */
     function parseMcpCfg(raw){
@@ -996,31 +1195,38 @@ export const DASHBOARD_HTML = `<!doctype html>
       $('mMsg').textContent=r.error||(r.ok?'Connected: '+name:'')||'Connected';if(r.ok)$('mCfg').value='';getState()};
     $('mcpPageList').addEventListener('click',async e=>{const ms=window._mcpMs||[];const tg=e.target.closest('[data-tg]');if(tg){const name=ms[Number(tg.dataset.tg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-rm]');if(!b)return;const name=ms[Number(b.dataset.rm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
     /* provider settings */
-    const fillProv=()=>{const id=$('pProvider').value,p=providers.find(x=>x.id===id);$('pName').value=p?.name||'';$('pModel').value=p?.model||'';$('pMsg').textContent=''};
-    const openProv=()=>{closeSheets();$('provDrawer').classList.remove('hidden');fillProv()};
+    const fillProv=()=>{
+      const id=$('pProvider').value,p=providers.find(x=>x.id===id);
+      $('pName').value=p?.name||'';$('pModel').value=p?.model||'';$('pMsg').textContent='';
+      setText('provFormTitle',p?.name||'Provider settings');
+      setText('provFormSub',p?(p.active?'active provider':'not active'):'');
+    };
+    const openProv=()=>{showPage('providers');fillProv()};
     $('modelPillBtn').onclick=openProv;
-    $('provClose').onclick=()=>$('provDrawer').classList.add('hidden');
-    const openConn=()=>{getState();$('connDrawer').classList.remove('hidden')};
-    $('connToggle').onclick=openConn;$('connManageMcp').onclick=()=>{$('connDrawer').classList.add('hidden');openMcp()};
-    $('connClose').onclick=()=>$('connDrawer').classList.add('hidden');
     $('pProvider').onchange=fillProv;
     $('pFetch').onclick=async()=>{const u=$('pUrl').value.trim(),k=$('pKey').value.trim();if(!u){$('pMsg').textContent='base URL required';return}$('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});$('pModelList').innerHTML=(r.models||[]).map(m=>\`<option value="\${esc(m)}">\`).join('');$('pMsg').textContent=r.error||(r.models?.length?r.models.length+' models':'none found')};
-    $('pSave').onclick=async()=>{const body={id:$('pProvider').value,name:$('pName').value.trim(),baseUrl:$('pUrl').value.trim(),model:$('pModel').value.trim()};const k=$('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});$('pMsg').textContent=r.error||'saved';if(!r.error){$('provDrawer').classList.add('hidden');getState()}};
-    /* rail actions */
-    async function doCompact(){$('compactRail').disabled=true;const d=await api('/api/compact',{method:'POST'});$('compactRail').disabled=false;if(d.error){addError(d.error)}else{addNote('context compacted: '+d.before+' → '+d.after+' messages');getState()}};
+    $('pSave').onclick=async()=>{const body={id:$('pProvider').value,name:$('pName').value.trim(),baseUrl:$('pUrl').value.trim(),model:$('pModel').value.trim()};const k=$('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});$('pMsg').textContent=r.error||'saved';if(!r.error)getState()};
+    /* page actions */
+    async function doCompact(){
+      const btn=$('compactRail');btn.disabled=true;setText('compactMsg','compacting…');
+      const d=await api('/api/compact',{method:'POST'});btn.disabled=false;
+      if(d.error){setText('compactMsg',d.error);return}
+      setText('compactMsg',d.before+' → '+d.after+' messages');getState();
+    }
     $('compactRail').onclick=doCompact;
-    $('skillsPill').onclick=()=>{if(railSheet()){railPanel.classList.add('open');syncSheets()}else{app.classList.remove('rail-off')}const el=$('skillsRail');if(el)el.scrollIntoView({block:'center',behavior:'smooth'})};
-    $('railPanel').addEventListener('click',async e=>{
-      const del=e.target.closest('[data-sk]');
-      if(del){const r=await api('/api/skill/rm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:del.dataset.sk})});setText('skMsg',r.error||'');loadSkills();return}
-      if(e.target.id==='skUpload'){
-        const name=$('skName').value.trim(),file=$('skFile').files[0],scope=$('skScope').value,msg=$('skMsg');
-        if(!file){msg.textContent='choose a .md file';return}
-        const content=await file.text();
-        const r=await api('/api/skill',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:name||file.name.replace(/\\.(md|markdown|txt)$/i,''),content,scope})});
-        msg.textContent=r.error||('installed: '+(name||file.name));if(!r.error){$('skName').value='';$('skFile').value='';loadSkills()}
-      }
+    $('skillsPill').onclick=()=>showPage('skills');
+    $('skillsList').addEventListener('click',async e=>{
+      const del=e.target.closest('[data-sk]');if(!del)return;
+      const r=await api('/api/skill/rm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:del.dataset.sk})});
+      setText('skMsg',r.error||'');loadSkills();
     });
+    $('skUpload').onclick=async()=>{
+      const name=$('skName').value.trim(),file=$('skFile').files[0],scope=$('skScope').value,msg=$('skMsg');
+      if(!file){msg.textContent='choose a .md file';return}
+      const content=await file.text();
+      const r=await api('/api/skill',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:name||file.name.replace(/\\.(md|markdown|txt)$/i,''),content,scope})});
+      msg.textContent=r.error||('installed: '+(name||file.name));if(!r.error){$('skName').value='';$('skFile').value='';loadSkills()}
+    };
     /* todos */
     async function todoAdd(){const inp=$('todoIn');const text=inp?.value.trim();if(!text)return;const r=await api('/api/todo/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text})});if(r.todos){todos=r.todos;inp.value='';renderRail()}}
     $('activityRail').addEventListener('click',e=>{if(e.target.closest('#actMore')){actExpanded=!actExpanded;renderRail()}});
@@ -1028,10 +1234,18 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('todoIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();todoAdd()}});
     $('railTasks').addEventListener('click',e=>{const t=e.target.closest('.task[data-i]');if(!t)return;api('/api/todo/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({index:+t.dataset.i})}).then(r=>{if(r.todos){todos=r.todos;renderRail()}})});
     /* diff / undo */
-    $('diffBtn').onclick=async()=>{const d=await api('/api/diff');$('diffBody').textContent=d.diff||d.error||'No workspace diff available';$('diffOverlay').classList.remove('hidden')};
-    $('diffClose').onclick=()=>$('diffOverlay').classList.add('hidden');
-    $('diffOverlay').onclick=e=>{if(e.target.id==='diffOverlay')e.target.classList.add('hidden')};
-    $('undoBtn').onclick=async()=>{if(!confirm('Undo last turn? Workspace files will be restored to the previous checkpoint.'))return;const d=await api('/api/undo',{method:'POST'});addNote(d.error||d.message||'Undo requested')};
+    async function loadDiff(){
+      const body=$('diffBody');
+      body.textContent='Loading…';
+      const d=await api('/api/diff');
+      body.textContent=d.diff||d.error||'No workspace diff available';
+    }
+    $('diffBtn').onclick=loadDiff;
+    $('undoBtn').onclick=async()=>{
+      if(!confirm('Undo last turn? Workspace files will be restored to the previous checkpoint.'))return;
+      const d=await api('/api/undo',{method:'POST'});
+      $('diffBody').textContent=d.error||d.message||'Undo requested';
+    };
     /* command palette */
     let palIdx=0,palItems=[];
     function palCommands(){
@@ -1042,11 +1256,15 @@ export const DASHBOARD_HTML = `<!doctype html>
         {t:'Undo last turn',h:'restore previous checkpoint',run:()=>$('undoBtn').click()},
         {t:'Toggle act / plan mode',h:'switch agent mode',run:async()=>{const cur=document.querySelector('#mode button.on')?.dataset.mode==='plan'?'act':'plan';await api('/api/mode',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:cur})});setMode(cur)}},
         {t:'Open MCP servers',h:'manage connected servers',run:()=>openMcp()},
-        {t:'Browse files',h:'workspace files, images, documents',run:()=>openFiles()},
-        {t:'Configure provider',h:'custom endpoint, API key, model',run:()=>openProv()},
-        {t:'Toggle session panel',h:'provider, context, tasks, skills',run:()=>$('activityToggle').click()},
-        {t:'Focus message input',h:'back to typing',run:()=>input.focus()},
-        {t:'Show context usage',h:ctx?Math.round(ctx.tokens/ctx.window*100)+'% of window':'no context yet',run:()=>{if(ctx)addNote('context: ~'+fmtTok(ctx.tokens)+' / '+fmtTok(ctx.window)+' tokens ('+ctx.messages+' msgs)');else addNote('context stats unavailable')}},
+        {t:'Open sessions',h:'resume, preview, delete',run:()=>showPage('sessions')},
+        {t:'Open providers & models',h:'catalog, endpoint, API key, model',run:()=>openProv()},
+        {t:'Open skills',h:'installed skills and upload',run:()=>showPage('skills')},
+        {t:'Browse files',h:'workspace files, images, documents',run:()=>showPage('files')},
+        {t:'Open tools & usage',h:'context, tasks, tool stats, activity',run:()=>showPage('tools')},
+        {t:'Open checkpoints',h:'diff and undo last turn',run:()=>showPage('checkpoints')},
+        {t:'Open operator',h:'workspace, host, version, sign out',run:()=>showPage('operator')},
+        {t:'Focus message input',h:'back to typing',run:()=>{showPage('chat');input.focus()}},
+        {t:'Show context usage',h:ctx?Math.round(ctx.tokens/ctx.window*100)+'% of window':'no context yet',run:()=>{showPage('tools');setText('compactMsg',ctx?'~'+fmtTok(ctx.tokens)+' / '+fmtTok(ctx.window)+' tokens · '+ctx.messages+' messages':'context stats unavailable')}},
       ];
       for(const s of sessions)cmds.push({t:'Open: '+s.file.replace(/\\.json$/,''),h:(s.turns||0)+' turns · saved session',run:()=>openSession(s.file)});
       for(const p of providers)cmds.push({t:'Provider: '+(p.name||p.id),h:p.model||'',run:async()=>{const r=await api('/api/provider',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:p.id})});if(r.error)addError(r.error);getState()}});
@@ -1074,17 +1292,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     document.addEventListener('keydown',e=>{
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('palette').classList.contains('hidden')?palOpen():palClose()}
     });
-    syncSheets();
-    // Widget minimize/expand functionality
-    const widgetControl = document.getElementById("widgetControl");
-    if (widgetControl) {
-      let isMinimized = false;
-      widgetControl.onclick = function() {
-        isMinimized = !isMinimized;
-        document.body.classList.toggle("widget-minimized", isMinimized);
-        widgetControl.querySelector("svg").setAttribute("data-rotated", isMinimized);
-      };
-    }
+    showPage('chat');
     fetch('/api/ping').then(r=>$('connection').style.background=r.ok?'var(--accent-hi)':'var(--red)').catch(()=>$('connection').style.background='var(--red)');
     api('/api/history').then(r=>{if(r.history&&r.history.length)renderHistory(r.history)});
     getState();loadSessions(null);loadSkills();pollApprovals();renderRail();

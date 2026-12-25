@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, chmodSync, renameSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { brosDir } from "./config.ts";
 import type { ChatMessage } from "./providers/index.ts";
 
@@ -61,7 +61,13 @@ function writeIndex(idx: Record<string, SessionIndexEntry>): void {
 }
 
 function sessionFile(name: string): string {
-  return join(sessionDir(), name.endsWith(".json") ? name : `${name}.json`);
+  const file = name.endsWith(".json") ? name : `${name}.json`;
+  // Reject traversal: only plain basenames inside the sessions dir are valid.
+  if (file !== basename(file) || file.includes("..")) throw new Error(`invalid session file: ${name}`);
+  const root = resolve(sessionDir());
+  const p = resolve(root, file);
+  if (!p.startsWith(root + sep)) throw new Error(`invalid session file: ${name}`);
+  return p;
 }
 
 export function saveSession(s: Omit<SavedSession, "version" | "createdAt" | "updatedAt"> & { file?: string }): string {

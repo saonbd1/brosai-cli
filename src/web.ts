@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { createReadStream, existsSync, statSync, readdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, statSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { VERSION } from "./update.ts";
@@ -143,16 +143,37 @@ export function startWebServer(opts: {
       res.writeHead(code, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    // A path is inside the workspace only if BOTH the lexical path and the
+    // symlink-resolved real path stay under the real workspace root —
+    // otherwise a symlinked dir could expose files outside the workspace.
+    const insideWorkspace = (abs: string, root: string): boolean => {
+      if (!(abs === root || abs.startsWith(root + sep))) return false;
+      try {
+        const realRoot = realpathSync(root);
+        const realAbs = realpathSync(abs);
+        return realAbs === realRoot || realAbs.startsWith(realRoot + sep);
+      } catch { return false; }
+    };
     const readBody = async () => {
-      let body = "";
-      for await (const c of req) body += c;
-      return body ? JSON.parse(body) : {};
+      try {
+        let body = "";
+        let size = 0;
+        for await (const c of req) {
+          size += c.length;
+          if (size > 8 * 1024 * 1024) { req.destroy(); return {}; }
+          body += c;
+        }
+        return body ? JSON.parse(body) : {};
+      } catch { return {}; }
     };
     const WEB_TOKEN = process.env.BROS_WEB_TOKEN;
-    // Auth only applies to non-localhost Host headers — local `brosai web` on 127.0.0.1
-    // is always trusted; the token matters when exposed via tunnel/proxy (public hostname).
+    // Trust "local" only when ALL of: loopback socket peer, localhost-style Host,
+    // and no proxy headers. A tunnel/proxy forwards from 127.0.0.1 but always
+    // carries cf-*/x-forwarded-* headers and a public Host — those must auth.
     const hostHeader = (req.headers.host ?? "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
     const localHost = ["localhost", "127.0.0.1", "::1"].includes(hostHeader);
+    const localSock = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
+    const viaProxy = !!(req.headers["cf-ray"] || req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.headers["forwarded"]);
     const cookieVal = (name: string) => {
       for (const part of (req.headers.cookie ?? "").split(";")) {
         const [k, ...rest] = part.trim().split("=");
@@ -187,7 +208,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
       return res.end(LOGIN_HTML);
     }
 
-    let authorized = localHost;
+    let authorized = localSock && localHost && !viaProxy;
     if (!authorized) {
       const cookieToken = cookieVal("brosai_token") ?? "";
       const provided = req.headers["x-bros-token"] ?? url.searchParams.get("token") ?? cookieToken;
@@ -237,7 +258,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const inline: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".avif": "image/avif", ".html": "text/html", ".htm": "text/html" };
         const download = url.searchParams.get("download") === "1";
         const mime = inline[extname(abs).toLowerCase()] ?? (download ? "application/octet-stream" : undefined);
-        const inside = abs && root && (abs === root || abs.startsWith(root + sep));
+        const inside = abs && root && insideWorkspace(abs, root);
         if (!inside || !mime || !existsSync(abs) || !statSync(abs).isFile()) return json(404, { error: "not found" });
         const headers: Record<string, string> = { "content-type": mime, "cache-control": "no-cache" };
         if (download) headers["content-disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(abs.split(/[\\/]/).pop() ?? "file")}`;
@@ -250,7 +271,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const cwd = ctl?.getState?.().cwd;
         const root = cwd ? resolve(cwd) : "";
         const abs = rel && root ? resolve(root, rel) : "";
-        const inside = abs && root && (abs === root || abs.startsWith(root + sep));
+        const inside = abs && root && insideWorkspace(abs, root);
         if (!inside || !existsSync(abs) || !statSync(abs).isFile()) return json(404, { error: "not found" });
         const st = statSync(abs);
         if (st.size > 2_000_000) return json(413, { error: "file too large to preview" });

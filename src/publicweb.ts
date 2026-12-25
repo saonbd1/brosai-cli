@@ -25,6 +25,8 @@ import { brosDir } from "./config.ts";
 import { loadSharedMemoryFacts } from "./memory.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 
 const SESSION_COOKIE = "pb_session";
 const MAX_BODY = 32 * 1024;
@@ -281,6 +283,42 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
 /** Providers a BYOK user may point at — hosted APIs only, no local/noKey defs. */
 const BYOK_PROVIDERS = PROVIDERS.filter((p) => !p.noKey).map((p) => p.id);
 
+/** True for loopback/private/link-local/metadata IPs (v4 + common v6). */
+function isPrivateIp(ip: string): boolean {
+  if (isIP(ip) === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v6 = ip.toLowerCase();
+  return v6 === "::1" || v6 === "::" || v6.startsWith("fc") || v6.startsWith("fd") ||
+    v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb");
+}
+
+/**
+ * BYOK baseUrl must be a public http(s) endpoint — rejects localhost names,
+ * private IP literals, and hostnames that resolve to private/loopback
+ * addresses (SSRF / cloud-metadata pivot protection).
+ * NOTE: DNS is checked at save time; a determined attacker could still
+ * rebind between check and use — acceptable for a free chat tier.
+ */
+export async function byokUrlError(raw: string): Promise<string | null> {
+  let u: URL;
+  try { u = new URL(raw); } catch { return "invalid URL"; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return "only http:// or https:// URLs allowed";
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+    return "private/internal hosts are not allowed";
+  }
+  if (isIP(host)) return isPrivateIp(host) ? "private IP addresses are not allowed" : null;
+  try {
+    const { address } = await lookup(host);
+    if (isPrivateIp(address)) return "hostname resolves to a private address";
+  } catch { return "hostname does not resolve"; }
+  return null;
+}
+
 export function startPublicServer(port: number): ReturnType<typeof createServer> {
   const defaultProvider = resolveProvider({}); // public instance's own config/env
 
@@ -440,6 +478,10 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
         if (providerId === "custom" && !baseUrl) return json(res, 400, { error: "base URL required for custom endpoints" });
         if (!model && def.models.length === 0) return json(res, 400, { error: "model required for this provider" });
         if (baseUrl && !/^https?:\/\//.test(baseUrl)) return json(res, 400, { error: "base URL must start with http:// or https://" });
+        if (baseUrl) {
+          const urlErr = await byokUrlError(baseUrl);
+          if (urlErr) return json(res, 400, { error: `base URL rejected: ${urlErr}` });
+        }
 
         // Smoke-test the key against the provider's /models endpoint (best-effort)
         const testBase = baseUrl || def.baseUrl || "";
