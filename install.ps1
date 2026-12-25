@@ -21,12 +21,12 @@ try {
   $got = (Get-FileHash $binPath -Algorithm SHA256).Hash.ToLower()
   if ($want -and $got -ne $want.ToLower()) {
     Remove-Item $binPath -Force
-    throw "Checksum mismatch for brosai.exe — download may be corrupt or tampered."
+    throw "Checksum mismatch for brosai.exe - download may be corrupt or tampered."
   }
   Write-Host "Checksum verified."
 } catch {
   if ($_.Exception.Message -match "Checksum mismatch") { throw }
-  Write-Host "No SHA256SUMS asset — skipping checksum verification."
+  Write-Host "No SHA256SUMS asset - skipping checksum verification."
 }
 
 # Add to user PATH if not already there
@@ -37,4 +37,4 @@ if ($userPath -notlike "*$installDir*") {
 }
 
 Write-Host "Installed: $binPath"
-Write-Host "Run 'brosai' to start — the setup wizard will guide you on first run."
+Write-Host "Run 'brosai' to start - the setup wizard will guide you on first run."
