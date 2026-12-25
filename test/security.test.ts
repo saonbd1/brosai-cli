@@ -102,6 +102,13 @@ const check = (name: string, ok: boolean, extra = "") => {
   check("non-http rejected", (await byokUrlError("ftp://example.com")) !== null);
   check("bad url rejected", (await byokUrlError("not a url")) !== null);
   check(".local rejected", (await byokUrlError("http://printer.local/v1")) !== null);
+  // IPv6 bypass attempts — v4-mapped, NAT64, hex forms
+  check("ipv6 v4-mapped loopback rejected", (await byokUrlError("http://[::ffff:127.0.0.1]/v1")) !== null);
+  check("ipv6 v4-mapped hex rejected", (await byokUrlError("http://[::ffff:7f00:1]/v1")) !== null);
+  check("ipv6 v4-mapped metadata rejected", (await byokUrlError("http://[::ffff:169.254.169.254]/v1")) !== null);
+  check("nat64 private rejected", (await byokUrlError("http://[64:ff9b::a00:1]/v1")) !== null);
+  check("ipv6 unique-local rejected", (await byokUrlError("http://[fd00::1]/v1")) !== null);
+  check("ipv6 link-local rejected", (await byokUrlError("http://[fe80::1]/v1")) !== null);
   // public https hostname should pass DNS check (needs network; tolerate failure as skip)
   try {
     const r = await byokUrlError("https://api.openai.com/v1");

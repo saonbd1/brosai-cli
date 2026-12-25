@@ -283,17 +283,58 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
 /** Providers a BYOK user may point at — hosted APIs only, no local/noKey defs. */
 const BYOK_PROVIDERS = PROVIDERS.filter((p) => !p.noKey).map((p) => p.id);
 
-/** True for loopback/private/link-local/metadata IPs (v4 + common v6). */
+/** Expand an IPv6 literal to its 8 hextets, or null if unparseable. */
+function ipv6Hextets(ip: string): number[] | null {
+  let s = ip.toLowerCase();
+  // embedded dotted-quad tail (::ffff:1.2.3.4) -> two hextets
+  const dotIdx = s.lastIndexOf(":");
+  if (dotIdx >= 0 && s.slice(dotIdx + 1).includes(".")) {
+    const v4 = s.slice(dotIdx + 1).split(".").map(Number);
+    if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const hi = (v4[0] << 8) | v4[1], lo = (v4[2] << 8) | v4[3];
+    s = `${s.slice(0, dotIdx + 1)}${hi.toString(16)}:${lo.toString(16)}`;
+  }
+  const halves = s.split("::");
+  if (halves.length > 2) return null;
+  const parse = (part: string) => part === "" ? [] : part.split(":").map((h) => {
+    if (!/^[0-9a-f]{1,4}$/.test(h)) return NaN;
+    return parseInt(h, 16);
+  });
+  const head = parse(halves[0]);
+  const tail = halves.length === 2 ? parse(halves[1]) : [];
+  if ([...head, ...tail].some(Number.isNaN)) return null;
+  if (halves.length === 1) return head.length === 8 ? head : null;
+  const fill = 8 - head.length - tail.length;
+  if (fill < 0) return null;
+  return [...head, ...Array(fill).fill(0), ...tail];
+}
+
+/** True for loopback/private/link-local/metadata IPs (v4 + v6 incl. v4-mapped). */
 function isPrivateIp(ip: string): boolean {
   if (isIP(ip) === 4) {
     const [a, b] = ip.split(".").map(Number);
     return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127) || a >= 224;
+      (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19)) ||
+      (a === 192 && b === 0) || a >= 224;
   }
-  const v6 = ip.toLowerCase();
-  return v6 === "::1" || v6 === "::" || v6.startsWith("fc") || v6.startsWith("fd") ||
-    v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb");
+  if (isIP(ip) !== 6) return false;
+  const h = ipv6Hextets(ip);
+  if (!h) return true; // unparseable v6 literal — fail closed
+  // IPv4-mapped/compatible (::ffff:a.b.c.d and ::a.b.c.d): last 32 bits are v4
+  const isMapped = h.slice(0, 5).every((x) => x === 0) && (h[5] === 0xffff || h[5] === 0);
+  if (isMapped) {
+    const v4 = `${h[6] >> 8}.${h[6] & 255}.${h[7] >> 8}.${h[7] & 255}`;
+    return isPrivateIp(v4);
+  }
+  // NAT64 well-known prefix 64:ff9b::/96 embeds v4 in last 32 bits
+  if (h[0] === 0x64 && h[1] === 0xff9b && h.slice(2, 6).every((x) => x === 0)) {
+    const v4 = `${h[6] >> 8}.${h[6] & 255}.${h[7] >> 8}.${h[7] & 255}`;
+    return isPrivateIp(v4);
+  }
+  return h.every((x, i) => i < 7 ? x === 0 : true) && h[7] <= 1 || // :: and ::1
+    (h[0] & 0xfe00) === 0xfc00 || // fc00::/7 unique-local
+    (h[0] & 0xffc0) === 0xfe80;  // fe80::/10 link-local
 }
 
 /**
@@ -313,8 +354,8 @@ export async function byokUrlError(raw: string): Promise<string | null> {
   }
   if (isIP(host)) return isPrivateIp(host) ? "private IP addresses are not allowed" : null;
   try {
-    const { address } = await lookup(host);
-    if (isPrivateIp(address)) return "hostname resolves to a private address";
+    const addrs = await lookup(host, { all: true });
+    if (addrs.some((a) => isPrivateIp(a.address))) return "hostname resolves to a private address";
   } catch { return "hostname does not resolve"; }
   return null;
 }
