@@ -3,6 +3,18 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.53] — 2026-12-25
+
+### Added
+
+- Add npm test and check scripts
+
+### Changed
+
+- Verify sha256 checksums on update and install
+- Harden web API: CSRF origin checks, atomic quota consume, trusted MCP readOnlyHint
+
+
 ## [v0.6.52] — 2026-12-25
 
 ### Fixed
