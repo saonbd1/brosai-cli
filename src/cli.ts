@@ -327,8 +327,10 @@ async function setupCmd(): Promise<void> {
 
   if (def.id === "ollama") {
     baseUrl = (await ask(`Ollama server URL [${def.baseUrl}]: `)).trim() || def.baseUrl;
-  } else if (def.id === "custom") {
-    baseUrl = (await ask("Base URL (e.g. http://host:11434/v1 or http://localhost:8000/v1): ")).trim();
+  } else if (def.id === "custom" || (def.noKey && !def.baseUrl)) {
+    // Self-hosted endpoint slots (colibri/vision/coder): no built-in URL —
+    // ask for it, and allow an optional API key.
+    baseUrl = (await ask("Base URL (e.g. http://host:11434/v1 or https://host/v1): ")).trim();
     if (!baseUrl) { console.error(C.red("Base URL required")); process.exit(2); }
     apiKey = (await ask("API key (leave empty if none): ")).trim() || undefined;
   } else {

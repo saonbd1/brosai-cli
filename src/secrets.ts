@@ -26,8 +26,8 @@ export const PROVIDERS: ProviderDef[] = [
   { id: "colibri", name: "Colibri (remote GPU)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
   { id: "vision", name: "Vision (Qwen3-VL)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
   { id: "coder", name: "Qwen3-Coder 30B", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
-  { id: "colab-gptoss", name: "gpt-oss-20b (Colab)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
-  { id: "kaggle-qwen3", name: "Qwen3-30B (Kaggle)", api: "openai-compat", apiKeyEnv: [], baseUrl: "", models: [], noKey: true },
+  { id: "colab-gptoss", name: "gpt-oss-20b (Colab)", api: "openai-compat", apiKeyEnv: [], baseUrl: "https://colab-llm.saonbd.bond/v1", models: ["ggml-org/gpt-oss-20b-GGUF"] },
+  { id: "kaggle-qwen3", name: "Qwen3-30B (Kaggle)", api: "openai-compat", apiKeyEnv: [], baseUrl: "https://kaggle-llm.saonbd.bond/v1", models: ["qwen3-30b-a3b"] },
 ];
 
 export function getProvider(id: string): ProviderDef | undefined {
