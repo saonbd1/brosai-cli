@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.60] — 2026-12-26
+
+### Fixed
+
+- Fix setup wizard for hosted endpoint providers
+- Fix install.ps1 parse error: replace em-dashes with ASCII
+
+
 ## [v0.6.59] — 2026-12-26
 
 ### Added
