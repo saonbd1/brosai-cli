@@ -84,7 +84,10 @@ export function resolveProvider(opts: {
     throw new Error(`No API key for provider "${providerId}". ${envHint}, or run: brosai auth ${providerId}`);
   }
 
-  const model = opts.model ?? stored?.model ?? process.env.BROSAI_MODEL?.trim() ?? def.models[0];
+  // Empty strings in config count as unset — a wizard-saved "" must not
+  // shadow the provider's built-in default (or crash resolveProvider).
+  const pick = (v?: string) => (v?.trim() ? v : undefined);
+  const model = opts.model ?? pick(stored?.model) ?? process.env.BROSAI_MODEL?.trim() ?? def.models[0];
   if (!model) {
     throw new Error(
       def.id === "ollama"
@@ -96,7 +99,7 @@ export function resolveProvider(opts: {
   const envBase = providerId === "ollama"
     ? process.env.BROSAI_OLLAMA_URL?.trim() || process.env.OLLAMA_BASE_URL?.trim()
     : undefined;
-  const baseUrl = opts.baseUrl ?? stored?.baseUrl ?? envBase ?? def.baseUrl;
+  const baseUrl = pick(opts.baseUrl) ?? pick(stored?.baseUrl) ?? pick(envBase) ?? def.baseUrl;
   if (!baseUrl) throw new Error(`Provider "${providerId}" needs a baseUrl (--base-url or config)`);
 
   const fastModel = stored?.fastModel?.trim() || process.env.BROSAI_FAST_MODEL?.trim() || undefined;
