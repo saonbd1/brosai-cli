@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.57] — 2026-12-26
+
+### Changed
+
+- Restore nav-rail dashboard template from v0.6.53
+
+
 ## [v0.6.56] — 2026-12-26
 
 ### Changed
