@@ -19,7 +19,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     .app.side-off .side{display:none}
 
     /* ---------------- history sidebar ---------------- */
-    .side{width:278px;flex:0 0 278px;min-width:0;display:flex;flex-direction:column;padding:0 10px 10px;background:var(--side);border-right:1px solid var(--line2)}
+    .side{width:300px;flex:0 0 300px;min-width:0;display:flex;flex-direction:column;padding:0 12px 12px;background:var(--side);border-right:1px solid var(--line2)}}
     .side-top{height:54px;flex:0 0 54px;display:flex;align-items:center;gap:9px;padding:0 4px}
     .mark{width:24px;height:24px;border-radius:7px;display:block;flex:0 0 auto;cursor:pointer;transition:transform .2s}
     .mark:hover{color:var(--fg2)}
@@ -53,7 +53,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     .label{margin:16px 0 6px;padding:0 11px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between;gap:8px}
     .label span{letter-spacing:0;text-transform:none;font-family:var(--mono);font-size:11px;color:var(--muted)}
     .chats{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;margin:0 -4px;padding:0 4px}
-    .session{width:100%;height:34px;flex:0 0 34px;border-radius:8px;display:flex;align-items:center;gap:9px;padding:0 10px;color:#d5def2;font-size:12.5px;text-align:left;transition:background .18s}
+    .session{width:100%;height:38px;flex:0 0 38px;border-radius:8px;display:flex;align-items:center;gap:10px;padding:0 12px;color:#d5def2;font-size:13px;text-align:left;transition:background .18s}
     .session:hover{background:#ffffff0a}
     .session.active{background:#1c2743;color:var(--text);box-shadow:inset 0 0 0 1px #2c3d5c}
     .session .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
