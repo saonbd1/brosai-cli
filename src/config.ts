@@ -42,6 +42,8 @@ export interface BrosConfig {
   mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; disabled?: boolean; trusted?: boolean }>;
   updateCheck?: { lastCheck: string; latest?: string };
   security?: { mode?: string };
+  /** Last workspace chosen in the dashboard; new sessions start here. */
+  workspace?: string;
 }
 
 export function emptyConfig(): BrosConfig {

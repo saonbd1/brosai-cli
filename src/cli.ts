@@ -9,7 +9,7 @@ import { loadMemoryPrompt, memorySummary, resolveUserId, startMemoryGitSync } fr
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer, setMcpServerDisabled } from "./mcp.ts";
 import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
-import { ConfigCorruptError, readConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage, securityMode } from "./config.ts";
+import { ConfigCorruptError, brosDir, readConfig, writeConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage, securityMode } from "./config.ts";
 import { formatCost } from "./pricing.ts";
 import { VERSION, pendingUpdate } from "./update.ts";
 import type { WebApproval, WebQuestion } from "./web.ts";
@@ -1305,6 +1305,17 @@ async function main(): Promise<void> {
   if (argv[0] === "web") {
     const pi = argv.indexOf("--port");
     const port = Number(pi >= 0 ? argv[pi + 1] : 0) || Number(process.env.BROS_WEB_PORT) || 8420;
+    // Dashboard sessions default to the last chosen workspace, else ~/.brosai.
+    // An explicit --cwd flag always wins.
+    if (!argv.includes("--cwd")) {
+      let saved: string | undefined;
+      try { saved = readConfig().workspace; } catch {}
+      let target = brosDir();
+      if (saved) {
+        try { if (statSync(saved).isDirectory()) target = saved; } catch {}
+      }
+      if (resolve(target) !== resolve(opts.cwd)) { opts.cwd = target; session.cwd = target; }
+    }
     const { startWebServer, makeWebApprover, makeWebAsker } = await import("./web.ts");
     const approvals: WebApproval[] = [];
     const questions: WebQuestion[] = [];
@@ -1322,6 +1333,7 @@ async function main(): Promise<void> {
         }
         opts.cwd = abs;
         session.cwd = abs;
+        try { const c = readConfig(); c.workspace = abs; writeConfig(c); } catch {}
         return { ok: true };
       },
       getState: () => ({
