@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.59] — 2026-12-26
+
+### Added
+
+- Add right session panel; chat column narrows to ~60%
+
+
 ## [v0.6.58] — 2026-12-26
 
 ### Changed
