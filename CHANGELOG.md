@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.51] — 2026-12-25
+
+### Security
+
+- Security hardening: session traversal, symlink escape, SSRF, host auth
+
+
 ## [v0.6.50] — 2026-12-24
 
 ### Added
