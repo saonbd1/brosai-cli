@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.61] — 2026-12-26
+
+### Changed
+
+- Treat empty-string provider settings as unset
+
+
 ## [v0.6.60] — 2026-12-26
 
 ### Fixed
