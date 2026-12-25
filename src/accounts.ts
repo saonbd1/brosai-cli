@@ -210,6 +210,40 @@ export function recordMessage(user: UserAccount): void {
   save(s);
 }
 
+/**
+ * Atomically check-and-increment quota in one synchronous store write.
+ * Concurrent chat requests can't interleave inside this function, so
+ * parallel calls can't all pass the same pre-check and overshoot the cap.
+ * Returns the post-increment Quota, or null when the user isn't stored.
+ */
+export function consumeQuota(user: UserAccount): Quota | null {
+  const { daily, hourly } = quotaLimits();
+  const s = load();
+  const u = s.users[user.username];
+  if (!u) return null;
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  if (u.dayStart !== today) { u.dayStart = today; u.msgsToday = 0; }
+  if (Math.floor(now.getTime() / 3_600_000) !== Math.floor(u.hourStart / 3_600_000)) { u.hourStart = now.getTime(); u.msgsHour = 0; }
+  if (u.msgsToday >= daily || u.msgsHour >= hourly) {
+    return { allowed: false, remainingToday: Math.max(0, daily - u.msgsToday), remainingHour: Math.max(0, hourly - u.msgsHour) };
+  }
+  u.msgsToday++;
+  u.msgsHour++;
+  save(s);
+  return { allowed: true, remainingToday: Math.max(0, daily - u.msgsToday), remainingHour: Math.max(0, hourly - u.msgsHour) };
+}
+
+/** Roll back one consumed message (e.g. the model call failed after reservation). */
+export function refundMessage(user: UserAccount): void {
+  const s = load();
+  const u = s.users[user.username];
+  if (!u) return;
+  if (u.msgsToday > 0) u.msgsToday--;
+  if (u.msgsHour > 0) u.msgsHour--;
+  save(s);
+}
+
 /* ---------------- session tokens ---------------- */
 
 let cachedSecret: string | null = null;

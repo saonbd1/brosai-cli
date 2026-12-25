@@ -1389,12 +1389,13 @@ async function main(): Promise<void> {
         const name = String(input?.name ?? "").trim();
         if (!name) return { ok: false, error: "name required" };
         try {
+          const trusted = input.trusted === true ? { trusted: true } : {};
           if (input.transport === "http") {
             if (!input.url) return { ok: false, error: "url required" };
-            addMcpServer(name, { url: String(input.url), headers: input.headers });
+            addMcpServer(name, { url: String(input.url), headers: input.headers, ...trusted });
           } else {
             if (!input.command) return { ok: false, error: "command required" };
-            addMcpServer(name, { command: String(input.command), args: input.args, env: input.env });
+            addMcpServer(name, { command: String(input.command), args: input.args, env: input.env, ...trusted });
           }
           await reconnectMcp();
           return { ok: true };

@@ -13,7 +13,7 @@ import { PUBLIC_HTML } from "./public.ts";
 import { PRIVACY_HTML, TERMS_HTML } from "./legal.ts";
 import { WIDGET_JS } from "./widget.ts";
 import {
-  createUser, verifyUser, deleteUser, deleteUserById, getUserById, checkQuota, recordMessage,
+  createUser, verifyUser, deleteUser, deleteUserById, checkQuota, consumeQuota, refundMessage,
   makeSessionToken, userFromSessionToken, validateUsername, validatePassword,
   getOrCreateGoogleUser, setByok, clearByok, encryptSecret, decryptSecret,
   type UserAccount,
@@ -557,8 +557,10 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
         if (!text) return json(res, 400, { error: "empty message" });
         if (text.length > MAX_MSG_CHARS) return json(res, 400, { error: `message too long (max ${MAX_MSG_CHARS} chars)` });
 
-        const q = checkQuota(user);
-        if (!q.allowed) return json(res, 429, { error: "daily or hourly message limit reached — try again later", remainingToday: q.remainingToday, remainingHour: q.remainingHour });
+        // Reserve quota atomically BEFORE the model call — concurrent requests
+        // can't all pass a stale pre-check. Refunded if the call fails.
+        const q = consumeQuota(user);
+        if (!q || !q.allowed) return json(res, 429, { error: "daily or hourly message limit reached — try again later", remainingToday: q?.remainingToday ?? 0, remainingHour: q?.remainingHour ?? 0 });
 
         const history = historyFor(user);
         history.push({ role: "user", content: text });
@@ -576,13 +578,12 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
           reply = turn.content || "(no response)";
         } catch (e) {
           history.pop(); // don't keep the failed user message
+          refundMessage(user); // return the reserved quota slot
           return json(res, 502, { error: `model error: ${e instanceof Error ? e.message : String(e)}` });
         }
 
         history.push({ role: "assistant", content: reply });
-        recordMessage(user);
-        const q2 = checkQuota(getUserById(user.id) ?? user);
-        return json(res, 200, { reply, remainingToday: q2.remainingToday, remainingHour: q2.remainingHour });
+        return json(res, 200, { reply, remainingToday: q.remainingToday, remainingHour: q.remainingHour });
       }
 
       return json(res, 404, { error: "not found" });

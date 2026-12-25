@@ -229,6 +229,28 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
       res.end(JSON.stringify({ error: "unauthorized" }));
       return;
     }
+    // CSRF defense-in-depth: mutating requests must be same-origin JSON.
+    // SameSite=Strict cookies already block classic CSRF, but a state-changing
+    // POST with a foreign Origin (or missing JSON content-type) is rejected.
+    if (req.method !== "GET" && req.method !== "HEAD" && url.pathname.startsWith("/api/")) {
+      const origin = req.headers.origin;
+      if (origin) {
+        try {
+          // Compare full host:port on both sides — Origin includes the port.
+          if (new URL(origin).host !== (req.headers.host ?? "")) {
+            return json(403, { error: "cross-origin request rejected" });
+          }
+        } catch { return json(403, { error: "bad origin" }); }
+      }
+      // JSON content-type required only when a body is actually sent —
+      // bodiless action POSTs (/api/stop, /api/compact, /api/undo) carry none.
+      const hasBody = req.headers["transfer-encoding"] != null ||
+        (req.headers["content-length"] != null && req.headers["content-length"] !== "0");
+      const ct = String(req.headers["content-type"] ?? "");
+      if (req.method === "POST" && hasBody && !ct.includes("application/json")) {
+        return json(415, { error: "content-type must be application/json" });
+      }
+    }
     // Token via query param on a page load: persist as cookie and strip it from the URL.
     // Always redirect — a stale cookie must be overwritten, not kept.
     if (WEB_TOKEN && req.method === "GET" && url.pathname === "/" && url.searchParams.get("token") === WEB_TOKEN) {

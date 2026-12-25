@@ -17,6 +17,10 @@ export interface McpServerConfig {
   tools?: string[];
   /** Keep the config but don't connect — no process, no tool schemas in prompts. */
   disabled?: boolean;
+  /** Trust this server's readOnlyHint annotations for parallel scheduling.
+   *  Stdio servers and localhost HTTP endpoints are trusted implicitly; remote
+   *  servers need this flag or their tools always run sequentially. */
+  trusted?: boolean;
 }
 
 interface JsonRpcRequest {
@@ -287,7 +291,20 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
   const makeClient = (name: string, cfg: McpServerConfig) =>
     cfg.url ? new McpHttpClient(name, cfg) : new McpClient(name, cfg as McpServerConfig & { command: string });
 
-  const buildDefs = (name: string, c: McpClient | McpHttpClient, tools: { name: string; description?: string; inputSchema?: any; annotations?: { readOnlyHint?: boolean } }[]): ToolDef[] =>
+  const isLocalHttp = (url?: string) => {
+    if (!url) return false;
+    try {
+      const h = new URL(url).hostname.toLowerCase();
+      return h === "localhost" || h.endsWith(".localhost") || h === "127.0.0.1" || h === "::1" || h === "[::1]";
+    } catch { return false; }
+  };
+  // readOnlyHint is only honored for servers we trust: stdio (user-launched
+  // local process), localhost HTTP, or explicitly flagged `trusted: true`.
+  // A remote server could otherwise mark mutating tools read-only and get
+  // them scheduled concurrently.
+  const hintTrusted = (cfg: McpServerConfig) => cfg.trusted === true || !cfg.url || isLocalHttp(cfg.url);
+
+  const buildDefs = (name: string, c: McpClient | McpHttpClient, tools: { name: string; description?: string; inputSchema?: any; annotations?: { readOnlyHint?: boolean } }[], trusted: boolean): ToolDef[] =>
     tools.map((t) => {
       const toolName = `mcp__${sanitize(name)}__${sanitize(t.name)}`;
       return {
@@ -295,7 +312,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
         description: `[MCP:${name}] ${t.description ?? t.name}`,
         parameters: t.inputSchema && typeof t.inputSchema === "object" ? t.inputSchema : { type: "object", properties: {} },
         mcpServer: name,
-        readOnly: t.annotations?.readOnlyHint === true,
+        readOnly: trusted && t.annotations?.readOnlyHint === true,
         execute: async (args: any, ctx: any): Promise<ToolResult> => {
           const argObj = args && typeof args === "object" ? args : {};
           if (ctx.approve) {
@@ -323,7 +340,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
         const allow = new Set(cfg.tools);
         tools = tools.filter((t) => allow.has(t.name));
       }
-      return { client: c, defs: buildDefs(name, c, tools) };
+      return { client: c, defs: buildDefs(name, c, tools, hintTrusted(cfg)) };
     } catch (e) {
       c.close();
       throw e;
