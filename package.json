@@ -11,6 +11,8 @@
   },
   "scripts": {
     "start": "node src/cli.ts",
-    "dashboard": "node tools/embed-dashboard.mjs"
+    "dashboard": "node tools/embed-dashboard.mjs",
+    "test": "node --test test/",
+    "check": "node --check src/cli.ts && node tools/embed-dashboard.mjs --check"
   }
 }
