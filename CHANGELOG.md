@@ -9,6 +9,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 
 - feat: complete local dashboard with per-turn metrics
 
+### Fixed
+
+- fix: use the complete dashboard template
+
 
 ## [v0.6.61] — 2026-12-26
 
