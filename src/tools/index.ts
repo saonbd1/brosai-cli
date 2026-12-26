@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { BinaryFileError, findGitBash, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
-import { canUseReaderProxy } from "./netguard.ts";
+import { canUseReaderProxy, safeFetch } from "./netguard.ts";
 import { globalSkillsDir, listSkills, projectSkillsDir } from "../skills.ts";
 import { appendMemory, deleteMemory, listMemory, readMemory, replaceInMemory, resolveUserId, writeMemory, type MemoryScope } from "../memory.ts";
 
@@ -662,17 +662,22 @@ export const TOOLS: ToolDef[] = [
         let truncated = false;
         let usedJina = false;
         let wasHtml = false; // only HTML pages are worth a reader-proxy retry; short JSON/text replies are simply short
-        const res = await fetch(u, {
-          signal: AbortSignal.timeout(20_000),
-          redirect: "follow",
+        // Every hop — including redirects — is validated against private/loopback/
+        // metadata addresses before connecting (see netguard.safeFetch).
+        const res = await safeFetch(u, {
           headers: FETCH_HEADERS,
+          timeoutMs: 20_000,
+          maxBytes: 2_000_000,
+          signal: ctx.signal,
+          // test-only loopback escape hatch (inert unless BROS_NETGUARD_ALLOW_LOCAL=1)
+          ...(Array.isArray((ctx as any)._netAllowLocal) ? { allowLocalOrigins: (ctx as any)._netAllowLocal as string[] } : {}),
         });
         if (res.ok) {
-          const ct = res.headers.get("content-type") ?? "";
+          const ct = res.contentType;
           if (!ct.includes("text") && !ct.includes("json") && !ct.includes("xml") && !ct.includes("html")) {
             return { ok: false, output: `Unsupported content-type: ${ct} (only text-like content)` };
           }
-          const body = await readBodyCapped(res, 2_000_000);
+          const body = { text: res.text, truncated: res.truncated };
           if (looksLikeChallenge(body.text)) {
             const j = await fetchViaJina(u);
             if (j) {

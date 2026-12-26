@@ -116,5 +116,51 @@ const check = (name: string, ok: boolean, extra = "") => {
   } catch { console.log("skip public DNS check — offline"); }
 }
 
+/* ---------- 4. web_fetch SSRF (direct fetch + redirects + private address classifier) ---------- */
+{
+  const { isPrivateAddress } = await import("../src/tools/netguard.ts");
+  const { TOOLS } = await import("../src/tools/index.ts");
+  const webFetch = TOOLS.find((t) => t.name === "web_fetch")!;
+  const { createServer } = await import("node:http");
+
+  // address classifier — v4, v4-mapped, NAT64, 6to4, unique-local, link-local, multicast
+  const priv: [string, boolean][] = [
+    ["127.0.0.1", true], ["10.1.2.3", true], ["172.16.0.1", true], ["192.168.1.1", true],
+    ["169.254.169.254", true], ["100.64.0.1", true], ["0.0.0.0", true], ["224.0.0.1", true],
+    ["::1", true], ["::", true], ["fd00::1", true], ["fe80::1", true], ["ff02::1", true],
+    ["::ffff:127.0.0.1", true], ["::ffff:7f00:1", true], ["64:ff9b::a00:1", true], ["2002:7f00:1::", true],
+    ["104.20.23.154", false], ["2606:4700:10::6814:179a", false], ["8.8.8.8", false],
+  ];
+  for (const [ip, want] of priv) check(`isPrivateAddress(${ip}) = ${want}`, isPrivateAddress(ip) === want);
+
+  // live loopback + redirect servers: the tool must refuse to connect to either
+  const internal = createServer((res2, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("INTERNAL-TOKEN"); });
+  await new Promise((r) => internal.listen(0, "127.0.0.1", r));
+  const p = (internal.address() as any).port;
+  const edge = createServer((_q, res) => { res.writeHead(302, { location: `http://127.0.0.1:${p}/secret` }); res.end(); });
+  await new Promise((r) => edge.listen(0, "127.0.0.1", r));
+  const ePort = (edge.address() as any).port;
+
+  const ctx: any = { cwd: process.cwd() };
+  for (const url of [
+    `http://127.0.0.1:${p}/admin`,
+    `http://localhost:${p}/admin`,
+    `http://0.0.0.0:${p}/admin`,
+    `http://[::1]:${p}/admin`,
+    `http://[::ffff:127.0.0.1]:${p}/admin`,
+    "http://169.254.169.254/latest/meta-data/",
+    `http://127.0.0.1:${ePort}/start`,
+  ]) {
+    const r = await webFetch.execute({ url, max_chars: 200 }, ctx);
+    check(`web_fetch blocks ${url}`, r.ok === false && /blocked/.test(r.output), r.output.slice(0, 80));
+  }
+  internal.close();
+  edge.close();
+
+  // the escape hatch must stay inert without the explicit env flag
+  const off = await webFetch.execute({ url: `http://127.0.0.1:${p}/x`, max_chars: 100 }, { ...ctx, _netAllowLocal: [`http://127.0.0.1:${p}`] });
+  check("escape hatch inert without env flag", off.ok === false, off.output.slice(0, 80));
+}
+
 console.log(failures ? `\n${failures} FAILURES` : "\nAll security checks passed.");
 process.exit(failures ? 1 : 0);

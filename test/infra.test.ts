@@ -150,13 +150,20 @@ const webFetch = TOOLS.find((t) => t.name === "web_fetch")!;
 const wsDir = mkdtempSync(join(tmpdir(), "brosai-ws-"));
 const tctx: any = { cwd: wsDir };
 
+// The SSRF guard blocks loopback by default, so the test server is reached
+// through the explicit test-only escape hatch (needs both the env flag and an
+// exact-origin allowlist entry). See netguard.ts.
+process.env.BROS_NETGUARD_ALLOW_LOCAL = "1";
+const allowLocalOrigins = [`http://localhost:${webPort}`];
+
 fetchHits = 0;
-await webFetch.execute({ url: `http://localhost:${webPort}/a`, max_chars: 100 }, tctx);
-await webFetch.execute({ url: `http://localhost:${webPort}/a`, max_chars: 50 }, tctx); // different clip, same URL
+await webFetch.execute({ url: `http://localhost:${webPort}/a`, max_chars: 100 }, { ...tctx, _netAllowLocal: allowLocalOrigins });
+await webFetch.execute({ url: `http://localhost:${webPort}/a`, max_chars: 50 }, { ...tctx, _netAllowLocal: allowLocalOrigins }); // different clip, same URL
 check("web_fetch: second call served from cache", fetchHits === 1, `hits=${fetchHits}`);
-await webFetch.execute({ url: `http://localhost:${webPort}/b` }, tctx);
+await webFetch.execute({ url: `http://localhost:${webPort}/b` }, { ...tctx, _netAllowLocal: allowLocalOrigins });
 check("web_fetch: different URL refetches", fetchHits === 2, `hits=${fetchHits}`);
 web.close();
+delete process.env.BROS_NETGUARD_ALLOW_LOCAL;
 
 /* ---------------- 9b. workspace file-list cache ---------------- */
 
