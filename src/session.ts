@@ -11,6 +11,9 @@ export interface SavedSession {
   model: string;
   cwd: string;
   history: ChatMessage[];
+  usage?: { input: number; output: number };
+  costUsd?: number | null;
+  steps?: number;
 }
 
 export function sessionDir(): string {
@@ -84,7 +87,12 @@ export function saveSession(s: Omit<SavedSession, "version" | "createdAt" | "upd
     const stamp = now.replace(/[:.]/g, "-");
     file = `${stamp}-${Math.random().toString(36).slice(2, 8)}.json`;
   }
-  const data: SavedSession = { version: 1, createdAt, updatedAt: now, provider: s.provider, model: s.model, cwd: s.cwd, history: s.history };
+  const data: SavedSession = {
+    version: 1, createdAt, updatedAt: now, provider: s.provider, model: s.model, cwd: s.cwd, history: s.history,
+    ...(s.usage ? { usage: s.usage } : {}),
+    ...(s.costUsd !== undefined ? { costUsd: s.costUsd } : {}),
+    ...(s.steps !== undefined ? { steps: s.steps } : {}),
+  };
   const p = sessionFile(file);
   const tmp = `${p}.tmp-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 }); // compact JSON — history can be large

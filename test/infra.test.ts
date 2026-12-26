@@ -72,6 +72,7 @@ if (existsSync(startLog)) {
 const spread = starts.has("alpha") && starts.has("beta") ? Math.abs(starts.get("alpha")! - starts.get("beta")!) : Infinity;
 check("parallel: servers started concurrently (start spread <500ms)", spread < 500, `spread=${spread}ms elapsed=${elapsed}ms`);
 check("failure doesn't block: alpha+beta connected, gamma warned", mcp.servers.includes("alpha") && mcp.servers.includes("beta") && !mcp.servers.includes("gamma") && warns.some((w) => w.includes("gamma")));
+check("MCP status exposes a safe startup failure summary", mcp.errors.gamma === "Process exited (code 1)" && !JSON.stringify(mcp.errors).includes("stderr"));
 check("tool order stable = config order", mcp.toolDefs.map((d) => d.name).join(",") === "mcp__alpha__ping,mcp__beta__ping", mcp.toolDefs.map((d) => d.name).join(","));
 
 // Incremental sync: drop beta, add delta — alpha must not reconnect.
@@ -84,6 +85,9 @@ check("sync: removed beta, added delta", syncRes.removed.includes("beta") && syn
 const alphaStartsAfter = (await import("node:fs")).readFileSync(startLog, "utf8").split("\n").filter((l) => l.startsWith("alpha ")).length;
 check("sync: untouched server did not reconnect", alphaStartsAfter === alphaStartsBefore, `alpha starts ${alphaStartsBefore}->${alphaStartsAfter}`);
 check("sync: tool order follows config (alpha before delta)", mcp.toolDefs.map((d) => d.name).join(",") === "mcp__alpha__ping,mcp__delta__ping", mcp.toolDefs.map((d) => d.name).join(","));
+writeCfg({ alpha: srv(800, "alpha"), delta: srv(0, "delta"), failed: BAD });
+const failedSync = await mcp.sync();
+check("sync: failed connection exposes safe summary", failedSync.errors.failed === "Process exited (code 1)" && mcp.errors.failed === failedSync.errors.failed);
 mcp.close();
 
 /* ---------------- 7. fastModel for compaction + fallback ---------------- */

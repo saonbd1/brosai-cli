@@ -11,6 +11,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SAFE = ["read_file", "glob", "grep", "list_dir", "web_fetch", "load_skill", "web_search"];
 let active = 0, maxActive = 0;
 const finishes: string[] = [];
+const toolEvents: { type: "start" | "end"; name: string; callId?: string }[] = [];
 const makeTool = (name: string): ToolDef => ({
   name,
   description: "fake",
@@ -39,13 +40,20 @@ const server = createServer((req, res) => {
     requestCount++;
     res.writeHead(200, { "content-type": "text/event-stream" });
     if (requestCount === 1) {
-      // one assistant turn emitting 8 tool calls (7 safe + 1 edit_file)
-      const tcs = defs.map((d, i) => ({
+      // One turn emits 9 calls, including two read_file calls with distinct IDs.
+      const calls = defs.map((d, i) => ({
         index: i,
         id: `call_${i}`,
         type: "function",
         function: { name: d.name, arguments: "{}" },
       }));
+      calls.splice(SAFE.length, 0, {
+        index: SAFE.length,
+        id: "call_duplicate",
+        type: "function",
+        function: { name: "read_file", arguments: '{"path":"other"}' },
+      });
+      const tcs = calls.map((tc, i) => ({ ...tc, index: i }));
       res.end(sse([
         JSON.stringify({ choices: [{ delta: { tool_calls: tcs }, finish_reason: "tool_calls" }] }),
         JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
@@ -74,13 +82,19 @@ const result = await runAgent("go", {
   systemPrompt: "test",
   maxSteps: 5,
   toolDefs: defs,
+  events: {
+    onToolStart: (name, _args, callId) => toolEvents.push({ type: "start", name, callId }),
+    onToolEnd: (name, _result, callId) => toolEvents.push({ type: "end", name, callId }),
+  },
 });
 server.close();
 
 // ---- assertions ----
 const toolMsgs = result.messages.filter((m) => m.role === "tool");
 const order = toolMsgs.map((m) => (m.content ?? "").replace("res-", ""));
-const expected = [...SAFE, "edit_file"];
+const expected = [...SAFE, "read_file", "edit_file"];
+const startIds = toolEvents.filter((e) => e.type === "start").map((e) => e.callId);
+const endIds = toolEvents.filter((e) => e.type === "end").map((e) => e.callId);
 
 const checks: [string, boolean][] = [
   ["overlap: tools ran concurrently (maxActive > 1)", maxActive > 1],
@@ -88,7 +102,8 @@ const checks: [string, boolean][] = [
   ["cap hit: exactly 5 ran at peak", maxActive === 5],
   ["order: tool results appended in call order", order.join(",") === expected.join(",")],
   ["stateful call ran after the parallel batches", finishes.at(-1) === "edit_file"],
-  ["all 8 tools ran", finishes.length === 8],
+  ["all 9 tool calls ran", finishes.length === 9],
+  ["tool event correlation: every duplicate-name call has a matching ID", startIds.length === 9 && endIds.length === 9 && new Set(startIds).size === 9 && startIds.join(",") === endIds.join(",")],
 ];
 
 let fail = 0;

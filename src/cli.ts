@@ -8,7 +8,7 @@ import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
 import { loadMemoryPrompt, memorySummary, resolveUserId, startMemoryGitSync } from "./memory.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer, setMcpServerDisabled } from "./mcp.ts";
-import { resolveProvider, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
+import { isProviderConfigured, resolveProvider, safeProviderBaseUrl, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
 import { ConfigCorruptError, brosDir, readConfig, writeConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage, securityMode } from "./config.ts";
 import { formatCost } from "./pricing.ts";
 import { VERSION, pendingUpdate } from "./update.ts";
@@ -699,6 +699,9 @@ async function runTurn(session: Session, prompt: string, opts: CliOpts, extraIma
       model: session.provider.model,
       cwd: session.cwd,
       history: session.history,
+      usage: session.usage,
+      costUsd: session.costUsd,
+      steps: session.steps,
     });
     return reply;
   }
@@ -1345,13 +1348,23 @@ async function main(): Promise<void> {
         provider: { id: provider.def.id, name: provider.def.name, model: provider.model },
         providers: PROVIDERS.map((d) => {
           const s = readConfig().providers[d.id]?.settings;
-          return { id: d.id, name: s?.name ?? d.name, model: s?.model ?? d.models[0], active: d.id === provider.def.id };
+          const active = d.id === provider.def.id;
+          const configured = active || isProviderConfigured(d.id, s);
+          const baseUrl = s?.baseUrl ?? (active ? provider.baseUrl : d.baseUrl);
+          return { id: d.id, name: s?.name ?? d.name, model: s?.model ?? d.models[0], baseUrl: safeProviderBaseUrl(baseUrl), active, configured, keyRequired: !d.noKey };
         }),
         mcp: Object.entries(listMcpServers()).map(([name, s]) => {
           const defs = (session.mcpDefs ?? []).filter((d) => d.mcpServer === name);
+          let endpoint = "local process";
+          if (s.url) {
+            try { endpoint = new URL(s.url).origin; }
+            catch { endpoint = "HTTP endpoint"; }
+          }
           return {
-            name, command: s.command, args: s.args, url: s.url, headers: s.headers, disabled: !!s.disabled,
+            name, endpoint, disabled: !!s.disabled,
             transport: s.url ? "http" : "stdio",
+            connected: !s.disabled && mcp.servers.includes(name),
+            error: mcp.errors[name],
             tools: defs.length,
             toolNames: defs.map((d) => d.name),
             activated: defs.length > 0 && ((session.mcpActivated?.has(name) ?? false) || defs.length <= MCP_LAZY_MIN_TOOLS),
@@ -1455,10 +1468,23 @@ async function main(): Promise<void> {
         }
       },
       listSessions: () => listSessions(),
+      listCheckpoints: () => listCheckpoints(opts.cwd),
+      getUsage: () => ({
+        session: { ...session.usage, costUsd: session.costUsd, steps: session.steps },
+        lifetime: lifetimeUsage(),
+      }),
       getHistory: () => session.history
         .filter((m) => m.role === "user" || (m.role === "assistant" && m.content))
         .map((m) => ({ role: m.role, content: m.content ?? "", images: m.images?.length ?? 0 })),
-      newSession: () => { session.history = []; session.sessionFile = undefined; session.todos = []; session.mcpActivated = new Set(); },
+      newSession: () => {
+        session.history = [];
+        session.sessionFile = undefined;
+        session.todos = [];
+        session.usage = { input: 0, output: 0 };
+        session.costUsd = null;
+        session.steps = 0;
+        session.mcpActivated = new Set();
+      },
       approveAll: () => { webApproveState.all = true; },
       addTodo: (text: string) => {
         session.todos.push({ content: text.slice(0, 300), status: "pending" });
@@ -1475,6 +1501,9 @@ async function main(): Promise<void> {
         if (!saved) return { ok: false, error: "session not found" };
         session.history = saved.history;
         session.sessionFile = file;
+        session.usage = saved.usage ?? { input: 0, output: 0 };
+        session.costUsd = saved.costUsd ?? null;
+        session.steps = saved.steps ?? 0;
         // Restore the session's model only when staying on the same provider —
         // model IDs aren't portable (qwen3.6-colibri means nothing to OpenRouter).
         if (!saved.provider || saved.provider === session.provider.def.id) {
@@ -1488,7 +1517,15 @@ async function main(): Promise<void> {
       deleteSession: async (file: string) => {
         try {
           if (!deleteSessionFile(String(file))) return { ok: false, error: "session not found" };
-          if (session.sessionFile === file) { session.history = []; session.sessionFile = undefined; session.todos = []; session.mcpActivated = new Set(); }
+          if (session.sessionFile === file) {
+            session.history = [];
+            session.sessionFile = undefined;
+            session.todos = [];
+            session.usage = { input: 0, output: 0 };
+            session.costUsd = null;
+            session.steps = 0;
+            session.mcpActivated = new Set();
+          }
           return { ok: true };
         } catch (e) {
           return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -1521,6 +1558,9 @@ async function main(): Promise<void> {
             model: session.provider.model,
             cwd: opts.cwd,
             history: session.history,
+            usage: session.usage,
+            costUsd: session.costUsd,
+            steps: session.steps,
           });
           return { ok: true, before, after: session.history.length };
         } catch (e) {
@@ -1543,13 +1583,13 @@ async function main(): Promise<void> {
         const events: AgentEvents | undefined = emit
           ? {
               onText: (d) => emit("text", { delta: d }),
-              onToolStart: (name, args) => {
+              onToolStart: (name, args, callId) => {
                 let parsed: unknown = args;
                 try { parsed = JSON.parse(args); } catch {}
-                emit("tool_start", { name, args: parsed });
+                emit("tool_start", { name, args: parsed, callId });
               },
-              onToolEnd: (name, result) => {
-                emit("tool_end", { name, ok: result.ok, output: String(result.output ?? "").slice(0, 4000) });
+              onToolEnd: (name, result, callId) => {
+                emit("tool_end", { name, callId, ok: result.ok, output: String(result.output ?? "").slice(0, 4000) });
                 if (name === "todo_write") {
                   emit("todos", { todos: session.todos.map((t) => ({ text: t.content, done: t.status === "completed", active: t.status === "in_progress" })) });
                 }
@@ -1560,12 +1600,30 @@ async function main(): Promise<void> {
               onStatus: (s) => emit("status", { text: s }),
             }
           : undefined;
+        const startedAt = performance.now();
+        const before = { input: session.usage.input, output: session.usage.output, cost: session.costUsd, steps: session.steps };
+        const turnUsage = () => ({
+          input: session.usage.input - before.input,
+          output: session.usage.output - before.output,
+          cost: session.costUsd == null ? null : session.costUsd - (before.cost ?? 0),
+          steps: session.steps - before.steps,
+          durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        });
         try {
           const imgs = session.pendingImages?.splice(0) ?? [];
           const reply = await runTurn(session, text, opts, imgs, { events, signal });
-          return { reply, usage: { input: session.usage.input, output: session.usage.output, cost: session.costUsd } };
+          return {
+            reply,
+            usage: { input: session.usage.input, output: session.usage.output, cost: session.costUsd },
+            turnUsage: turnUsage(),
+          };
         } catch (e) {
-          return { reply: "", error: e instanceof Error ? e.message : String(e) };
+          return {
+            reply: "",
+            error: e instanceof Error ? e.message : String(e),
+            usage: { input: session.usage.input, output: session.usage.output, cost: session.costUsd },
+            turnUsage: turnUsage(),
+          };
         }
       },
     });

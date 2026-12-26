@@ -26,7 +26,7 @@ bun build src/cli.ts --compile --target=bun-windows-x64 --outfile brosai.exe
 echo "==> committing version bump"
 git add src/update.ts
 if ! git diff --cached --quiet; then
-  git commit -m "release: v$VER"
+  git commit -m "release: v$VER" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
   git push origin HEAD
 fi
 
@@ -63,17 +63,18 @@ else
 fi
 mv /tmp/cl-new.md CHANGELOG.md
 git add CHANGELOG.md
-git commit -m "docs: changelog for $TAG" && git push origin HEAD
+git commit -m "docs: changelog for $TAG" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>" && git push origin HEAD
 
 echo "==> zipping source"
 git archive --format=zip --prefix="brosai-cli-$VER/" HEAD -o "/tmp/brosai-src-$VER.zip"
 
+echo "==> generating checksums"
+node -e 'const {createHash}=require("node:crypto");const {readFileSync}=require("node:fs");const {basename}=require("node:path");for(const file of process.argv.slice(1))console.log(createHash("sha256").update(readFileSync(file)).digest("hex")+"  "+basename(file));' \
+  brosai-linux brosai.exe "/tmp/brosai-src-$VER.zip" > /tmp/SHA256SUMS
+
 echo "==> tagging $TAG"
 git tag -a "$TAG" -m "Release $TAG" || true
 git push origin "$TAG"
-
-echo "==> checksums"
-( cd "$(pwd)" && sha256sum brosai-linux brosai.exe > /tmp/SHA256SUMS && cat /tmp/SHA256SUMS )
 
 echo "==> creating release"
 gh release create "$TAG" \

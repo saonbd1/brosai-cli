@@ -142,11 +142,13 @@ export const DASHBOARD_HTML = `<!doctype html>
     .label{margin:16px 0 6px;padding:0 11px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);display:flex;justify-content:space-between;gap:8px}
     .label span{letter-spacing:0;text-transform:none;font-family:var(--mono);font-size:11px;color:var(--muted)}
     .chats{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:1px;margin:0 -4px;padding:0 4px}
-    .session{width:100%;height:34px;flex:0 0 34px;border-radius:8px;display:flex;align-items:center;gap:9px;padding:0 10px;color:#d5def2;font-size:12.5px;text-align:left;transition:background .18s}
+    .session{width:100%;min-height:46px;flex:0 0 auto;border-radius:8px;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:2px;padding:5px 10px;color:#d5def2;font-size:12.5px;text-align:left;transition:background .18s}
     .session:hover{background:#ffffff0a}
     .session.active{background:#1c2743;color:var(--text);box-shadow:inset 0 0 0 1px #2c3d5c}
+    .session-title-row{display:flex;align-items:center;gap:9px;min-width:0;width:100%}
     .session .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .session .n{flex:0 0 auto;font-family:var(--mono);font-size:10.5px;color:var(--dim)}
+    .session-meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--dim)}
     .session-row{position:relative;display:flex;align-items:center;gap:2px}
     .session-row .session{flex:1 1 auto;min-width:0}
     .sdel{flex:0 0 auto;width:22px;height:22px;border-radius:5px;display:none;place-items:center;color:var(--dim);font-size:13px;line-height:1}
@@ -211,6 +213,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     .message.assistant::before{content:"";position:absolute;left:0;top:2px;width:24px;height:24px;border-radius:7px;background-image:var(--mark);background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px #ffffff14}
     .assistant-content{font-size:15px;line-height:1.7;color:var(--text);word-break:break-word;white-space:normal}
     .assistant-content.streaming::after{content:"";display:inline-block;width:6px;height:14px;margin-left:2px;vertical-align:-2px;background:var(--blue);animation:blink 1s steps(1) infinite}
+    .turn-meta{display:flex;flex-direction:column;gap:1px;margin-top:5px;color:var(--dim);font:10.5px/1.4 var(--mono)}
     @keyframes blink{50%{opacity:0}}
     .assistant-content .code{display:block;background:var(--code);border:1px solid var(--line);border-radius:7px;padding:10px 12px;margin:9px 0;overflow-x:auto;font-family:var(--mono);font-size:12px;line-height:20px;white-space:pre;color:#c9d1d9}
     .assistant-content .ic{background:#1a2438;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-family:var(--mono);font-size:12px;color:var(--fg2)}
@@ -690,6 +693,7 @@ export const DASHBOARD_HTML = `<!doctype html>
             <div class="bar"><i id="ctxFill"></i></div>
             <div class="bar-n"><span id="ctxUsed">—</span><span id="ctxTotal">—</span></div>
             <div class="ug" id="usageGrid"></div>
+            <div class="empty-note" id="lifetimeUsage">Lifetime usage loading…</div>
           </div>
           <div class="sec">
             <div class="sec-h"><h3>Tasks</h3><em id="taskCount">0</em></div>
@@ -714,6 +718,10 @@ export const DASHBOARD_HTML = `<!doctype html>
             <span class="spacer"></span>
             <button class="pill" id="diffBtn">Refresh diff</button>
             <button class="pill" id="undoBtn">Undo last turn</button>
+          </div>
+          <div class="sec first">
+            <div class="sec-h"><h3>Recent checkpoints</h3><em id="checkpointCount">0</em></div>
+            <div id="checkpointList"><div class="empty-note">No checkpoints yet</div></div>
           </div>
           <pre class="diffbox mono" id="diffBody">No diff loaded.</pre>
         </div></div>
@@ -793,7 +801,8 @@ export const DASHBOARD_HTML = `<!doctype html>
     const EMPTY_HTML=empty.innerHTML;
     const hideEmpty=()=>{const e=$('empty');if(e)e.classList.add('hidden')};
     const showEmpty=()=>{messages.innerHTML='';const em=document.createElement('div');em.className='empty';em.id='empty';em.innerHTML=EMPTY_HTML;messages.appendChild(em)};
-    let curAbort=null,activity=[],todos=[],usage={input:0,output:0,cost:0},pendingImages=0,ctx=null,providers=[];
+    let curAbort=null,activity=[],todos=[],usage={input:0,output:0,cost:null},pendingImages=0,ctx=null,providers=[];
+    const promptHistory=[];let promptHistoryIndex=0,promptDraft='',tabCycle=null;
     let skills=[],currentFile=null,sessions=[],previewFile=null,actExpanded=false;
     const baseName=p=>String(p||'').split(/[\\\\/]/).filter(Boolean).pop()||'~';
     const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -832,7 +841,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     function setStop(on){$('stop').classList.toggle('hidden',!on);$('execStop').classList.toggle('hidden',!on)}
     async function api(path,options){const r=await fetch(path,options);let d={};try{d=await r.json()}catch{}if(!r.ok)d.error=d.error||\`HTTP \${r.status}\`;return d}
     function fmtTok(n){return n>=1000?(n/1000).toFixed(1)+'k':String(n)}
-    function fmtUsage(){const cost=\`$\${(usage.cost||0).toFixed(2)}\`;setText('usageTop',\`\${fmtTok(usage.input+usage.output)} tok · \${cost}\`);setText('opSpend',cost);renderRail()}
+    function fmtUsage(){const cost=usage.cost==null?'—':'$'+usage.cost.toFixed(2);setText('usageTop',\`\${fmtTok(usage.input+usage.output)} tok · \${cost}\`);setText('opSpend',cost);renderRail()}
     async function loadSkills(){try{const r=await api('/api/skills');skills=r.skills||[]}catch{skills=[]}renderSkills()}
     function renderSkills(){
       setText('skillCount',skills.length);
@@ -844,7 +853,7 @@ export const DASHBOARD_HTML = `<!doctype html>
         const s=await api('/api/state');if(s.error)return;
         $('connection').style.background='var(--accent-hi)';
         providers=s.providers||[];
-        {const sel=$('pProvider'),cur=sel.value;sel.innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}">\${esc(p.name)}</option>\`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;}
+        {const sel=$('pProvider'),cur=sel.value;sel.innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}">\${esc(p.name)}\${p.keyRequired&&!p.configured?' (key missing)':''}</option>\`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;}
         const act=providers.find(p=>p.active)||{};
         setText('modelPill',act.model||act.name||'model');
         setText('providerNameBox',act.name||'provider');
@@ -867,13 +876,14 @@ export const DASHBOARD_HTML = `<!doctype html>
         window._mcpMs=s.mcp||[];
         renderMcpPage(window._mcpMs);
         loadToolStats();
+        refreshUsage();refreshCheckpoints();
       }catch{$('connection').style.background='var(--red)'}
     }
     function renderProviders(){
       setText('provCount',providers.length?providers.length+' providers':'');
       const list=$('provList');if(!list)return;
       list.innerHTML=providers.length?providers.map(p=>\`<button class="tbl-row cat \${p.active?'on':''}" data-pid="\${esc(p.id)}" title="\${esc(p.id)}">
-        <span class="nm">\${esc(p.name||p.id)}\${p.active?' <span class="onmark">active</span>':''}</span>
+        <span class="nm">\${esc(p.name||p.id)}\${p.active?' <span class="onmark">active</span>':''}<span class="sub">\${!p.keyRequired?'No key required':p.configured?'Key configured':'Key missing'}</span></span>
         <span class="mo">\${esc(p.model||'—')}</span>
         <span style="color:var(--dim);font-family:var(--mono);font-size:13px;text-align:right">›</span>
       </button>\`).join(''):'<div class="empty-note">No providers configured</div>';
@@ -905,7 +915,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       setText('ctxUsed',ctx?fmtTok(ctx.tokens):'—');
       setText('ctxTotal',ctx?fmtTok(ctx.window):'—');
       const ug=$('usageGrid');
-      if(ug)ug.innerHTML=\`<div class="u"><b>\${fmtTok(usage.input+usage.output)}</b><span>tokens</span></div><div class="u"><b>$\${(usage.cost||0).toFixed(2)}</b><span>cost</span></div><div class="u"><b>\${fmtTok(usage.input)}</b><span>input</span></div><div class="u"><b>\${fmtTok(usage.output)}</b><span>output</span></div>\`;
+      if(ug)ug.innerHTML=\`<div class="u"><b>\${fmtTok(usage.input+usage.output)}</b><span>tokens</span></div><div class="u"><b>\${usage.cost==null?'—':'$'+usage.cost.toFixed(2)}</b><span>cost</span></div><div class="u"><b>\${fmtTok(usage.input)}</b><span>input</span></div><div class="u"><b>\${fmtTok(usage.output)}</b><span>output</span></div>\`;
       setText('taskCount',todos.length);
       const rt=$('railTasks');
       if(rt)rt.innerHTML=todos.length?todos.map((t,i)=>\`<button class="task \${t.done?'done':t.active?'now':''}" data-i="\${i}"><span class="box">\${t.done?'✓':t.active?'●':'○'}</span><span class="tx">\${esc(t.text)}</span><span class="tag">\${t.done?'done':t.active?'running':'open'}</span></button>\`).join(''):'<div class="empty-note">No tasks in this turn</div>';
@@ -925,7 +935,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       setText('rrCtxUsed',ctx?fmtTok(ctx.tokens):'—');
       setText('rrCtxTotal',ctx?fmtTok(ctx.window):'—');
       const ru=$('rrUsage');
-      if(ru)ru.innerHTML=\`<div class="u"><b>\${fmtTok(usage.input+usage.output)}</b><span>tokens</span></div><div class="u"><b>$\${(usage.cost||0).toFixed(2)}</b><span>cost</span></div><div class="u"><b>\${fmtTok(usage.input)}</b><span>input</span></div><div class="u"><b>\${fmtTok(usage.output)}</b><span>output</span></div>\`;
+      if(ru)ru.innerHTML=\`<div class="u"><b>\${fmtTok(usage.input+usage.output)}</b><span>tokens</span></div><div class="u"><b>\${usage.cost==null?'—':'$'+usage.cost.toFixed(2)}</b><span>cost</span></div><div class="u"><b>\${fmtTok(usage.input)}</b><span>input</span></div><div class="u"><b>\${fmtTok(usage.output)}</b><span>output</span></div>\`;
       setText('rrTaskCount',todos.length);
       const rrt=$('rrTasks');
       if(rrt)rrt.innerHTML=todos.length?todos.map((t,i)=>\`<button class="task \${t.done?'done':t.active?'now':''}" data-i="\${i}"><span class="box">\${t.done?'✓':t.active?'●':'○'}</span><span class="tx">\${esc(t.text)}</span><span class="tag">\${t.done?'done':t.active?'running':'open'}</span></button>\`).join(''):'<div class="empty-note">No tasks in this turn</div>';
@@ -933,14 +943,45 @@ export const DASHBOARD_HTML = `<!doctype html>
       const ra=$('rrActivity');
       if(ra)ra.innerHTML=activity.length?activity.slice(0,6).map(a=>\`<div class="act"><span class="act-ic">›</span><span class="act-b"><span class="act-nm">\${esc(a.name)}</span><span class="act-d">\${esc(a.detail||'')}</span></span></div>\`).join(''):'<div class="empty-note">No tool calls yet</div>';
     }
+    let usageRefresh=0;
+    async function refreshUsage(){const refresh=++usageRefresh;try{
+      const d=await api('/api/usage');if(refresh!==usageRefresh||d.error||!d.session)return;
+      usage={input:d.session.input||0,output:d.session.output||0,cost:d.session.costUsd??null};
+      fmtUsage();
+      const life=d.lifetime;
+      setText('lifetimeUsage',life?\`Lifetime · \${fmtTok(life.input+life.output)} tokens · \${life.costUsd==null?'—':'$'+life.costUsd.toFixed(2)}\`:'Lifetime usage unavailable');
+    }catch{setText('lifetimeUsage','Lifetime usage unavailable')}}
+    function renderCheckpoints(checkpoints){
+      setText('checkpointCount',checkpoints.length);
+      const shown=checkpoints.slice().reverse().slice(0,8);
+      $('checkpointList').innerHTML=shown.length?shown.map(c=>{
+        const d=new Date(c.time);
+        const when=isNaN(d.getTime())?'':d.toLocaleString();
+        return \`<div class="item"><span class="txt"><span class="nm">\${esc(c.label||'Workspace snapshot')}</span><span class="sub">\${esc(when)}</span></span></div>\`;
+      }).join(''):'<div class="empty-note">No checkpoints yet</div>';
+    }
+    async function refreshCheckpoints(){try{const d=await api('/api/checkpoints');if(!d.error)renderCheckpoints(d.checkpoints||[])}catch{}}
     document.querySelectorAll('#mode button').forEach(b=>b.onclick=async()=>{await api('/api/mode',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:b.dataset.mode})});setMode(b.dataset.mode)});
     function addError(text){hideEmpty();const d=document.createElement('div');d.className='message assistant';d.innerHTML=\`<div class="muted" style="font-size:11.5px;margin-bottom:2px">Error</div><div style="color:var(--red)">\${esc(text)}</div>\`;messages.appendChild(d);scroll()}
     function addNote(text){hideEmpty();const d=document.createElement('div');d.className='message assistant';d.innerHTML=\`<div class="muted" style="font-size:12px">\${esc(text)}</div>\`;messages.appendChild(d);scroll()}
     function scroll(){messages.scrollTop=messages.scrollHeight}
-    function toolCard(name,args){
+    function fmtDuration(ms){
+      if(!Number.isFinite(ms)||ms<0)return '—';
+      if(ms<1000)return Math.round(ms)+'ms';
+      const total=Math.floor(ms/1000),hours=Math.floor(total/3600),minutes=Math.floor(total%3600/60),seconds=total%60;
+      return hours?\`\${hours}h \${minutes}m \${seconds}s\`:minutes?\`\${minutes}m \${seconds}s\`:\`\${seconds}s\`;
+    }
+    function renderTurnMeta(ai,stats){
+      if(!stats)return;
+      const meta=document.createElement('div');meta.className='turn-meta';
+      const cost=stats.cost==null?'—':'$'+stats.cost.toFixed(2);
+      meta.innerHTML=\`<span>Time spent · \${fmtDuration(stats.durationMs)}</span><span>Turn · \${fmtTok((stats.input||0)+(stats.output||0))} tokens · \${cost} · \${stats.steps||0} steps</span>\`;
+      ai.parentElement.appendChild(meta);
+    }
+    function toolCard(name,args,callId){
       const type=/command/.test(name)?'command':/write|edit|patch|move/.test(name)?'write':/mcp__/.test(name)?'mcp':'';
       const text=typeof args==='string'?args:(args?JSON.stringify(args):'');
-      const d=document.createElement('details');d.className='tool-card '+type;d.open=false;d.dataset.tool=name;
+      const d=document.createElement('details');d.className='tool-card '+type;d.open=false;d.dataset.tool=name;if(callId)d.dataset.callId=callId;
       d.innerHTML=\`<summary><span class="tool-dot"></span><span class="tool-name">\${esc(name)}</span><span class="tool-summary">\${esc(text.slice(0,180))}</span><span class="tool-status">…</span></summary><div class="tool-body"><pre></pre></div>\`;
       const pre=d.querySelector('pre');pre.dataset.args=text||'(no arguments)';pre.textContent=text||'(no arguments)';
       return d;
@@ -967,7 +1008,10 @@ export const DASHBOARD_HTML = `<!doctype html>
     }
     async function send(){
       if(previewFile){addError('Read-only preview — open the chat properly to send messages.');return}
-      const text=input.value.trim();if(!text||curAbort)return;input.value='';input.style.height='24px';hideEmpty();
+      const text=input.value.trim();if(!text||curAbort)return;
+      if(promptHistory[promptHistory.length-1]!==text)promptHistory.push(text);
+      promptHistoryIndex=promptHistory.length;promptDraft='';tabCycle=null;
+      input.value='';input.style.height='24px';hideEmpty();
       if($('sessionTitle').dataset.fixed!=='1'){const t=$('sessionTitle');t.dataset.fixed='1';setTitle(text.slice(0,64).replace(/\\s+/g,' '))}
       const u=document.createElement('div');u.className='message user';u.innerHTML=\`<div class="bubble">\${esc(text)}</div>\`;messages.appendChild(u);
       const ai=addAssistantText();activity.unshift({name:'Turn',detail:text.slice(0,100),time:Date.now()});renderRail();
@@ -980,13 +1024,13 @@ export const DASHBOARD_HTML = `<!doctype html>
         for(;;){const x=await rd.read();if(x.done)break;buf+=dec.decode(x.value,{stream:true});
           let i;while((i=buf.indexOf('\\n\\n'))>=0){const fr=buf.slice(0,i);buf=buf.slice(i+2);const ev=(fr.match(/^event: (.*)$/m)||[])[1];const dt=(fr.match(/^data: (.*)$/m)||[])[1];if(!ev||dt===undefined)continue;let d={};try{d=JSON.parse(dt)}catch{continue}
             if(ev==='text'){reply+=d.delta||'';ai.textContent=reply;scroll()}
-            else if(ev==='tool_start'){setText('execTool',d.name);const card=toolCard(d.name,d.args);ai.parentElement.insertBefore(card,ai);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
-            else if(ev==='tool_end'){const cards=[...ai.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
+            else if(ev==='tool_start'){setText('execTool',d.name);const card=toolCard(d.name,d.args,d.callId);ai.parentElement.insertBefore(card,ai);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
+            else if(ev==='tool_end'){const cards=[...ai.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=d.callId?cards.find(c=>c.dataset.callId===d.callId):cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
             else if(ev==='status'){const th=ai.querySelector('.thinking');if(th)th.innerHTML='<span class="td"></span><span class="td"></span><span class="td"></span><span style="margin-left:6px">'+esc(d.text||'')+'</span>'}
             else if(ev==='todos'){todos=(d.todos||[]).map(t=>({text:t.content||t.text,done:t.status==='completed'||t.done,active:t.status==='in_progress'}));renderRail()}
             else if(ev==='usage'){usage.input+=d.input||0;usage.output+=d.output||0;fmtUsage()}
-            else if(ev==='error'){ai.classList.remove('streaming');ai.style.color='var(--red)';ai.textContent=\`Error: \${d.error||'unknown error'}\`}
-            else if(ev==='done'){ai.classList.remove('streaming');if(d.usage){usage.input=d.usage.input||usage.input;usage.output=d.usage.output||usage.output;usage.cost=d.usage.cost||0;fmtUsage()}ai.innerHTML=md(reply||(d.reply)||'(empty)')+(d.aborted?'<div class="muted" style="font-size:11px;margin-top:4px">■ stopped</div>':'')}
+            else if(ev==='error'){ai.classList.remove('streaming');ai.style.color='var(--red)';ai.textContent=\`Error: \${d.error||'unknown error'}\`;renderTurnMeta(ai,d.turnUsage)}
+            else if(ev==='done'){ai.classList.remove('streaming');if(d.usage){usage.input=d.usage.input??usage.input;usage.output=d.usage.output??usage.output;usage.cost=d.usage.cost??usage.cost;fmtUsage()}ai.innerHTML=md(reply||(d.reply)||'(empty)')+(d.aborted?'<div class="muted" style="font-size:11px;margin-top:4px">■ stopped</div>':'');renderTurnMeta(ai,d.turnUsage)}
           }
         }
       }catch(e){if(!curAbort?.signal.aborted){ai.classList.remove('streaming');addError(e.message)}}
@@ -1014,16 +1058,17 @@ export const DASHBOARD_HTML = `<!doctype html>
       }
       if(!esAi)return;
       if(ev==='text'){esReply+=d.delta||'';esAi.textContent=esReply;scroll()}
-      else if(ev==='tool_start'){setText('execTool',d.name);const card=toolCard(d.name,d.args);esAi.parentElement.insertBefore(card,esAi);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
-      else if(ev==='tool_end'){const cards=[...esAi.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
+      else if(ev==='tool_start'){setText('execTool',d.name);const card=toolCard(d.name,d.args,d.callId);esAi.parentElement.insertBefore(card,esAi);activity.unshift({name:d.name,detail:JSON.stringify(d.args||{}).slice(0,100),time:Date.now()});renderRail()}
+      else if(ev==='tool_end'){const cards=[...esAi.parentElement.querySelectorAll('.tool-card')].filter(c=>c.dataset.tool===d.name);const card=d.callId?cards.find(c=>c.dataset.callId===d.callId):cards[cards.length-1];if(card){const st=card.querySelector('.tool-status');st.textContent=d.ok?'✓':'×';st.classList.toggle('fail',!d.ok);if(d.output){const pre=card.querySelector('pre');pre.textContent=(pre.dataset.args||pre.textContent)+'\\n\\n'+d.output}}activity.unshift({name:d.name+(d.ok?' ✓':' ×'),detail:'',time:Date.now()});renderRail()}
       else if(ev==='status'){const th=esAi.querySelector('.thinking');if(th)th.innerHTML='<span class="td"></span><span class="td"></span><span class="td"></span><span style="margin-left:6px">'+esc(d.text||'')+'</span>'}
       else if(ev==='todos'){todos=(d.todos||[]).map(t=>({text:t.content||t.text,done:t.status==='completed'||t.done,active:t.status==='in_progress'}));renderRail()}
       else if(ev==='usage'){usage.input+=d.input||0;usage.output+=d.output||0;fmtUsage()}
-      else if(ev==='error'){esAi.classList.remove('streaming');esAi.style.color='var(--red)';esAi.textContent=\`Error: \${d.error||'unknown error'}\`}
+      else if(ev==='error'){esAi.classList.remove('streaming');esAi.style.color='var(--red)';esAi.textContent=\`Error: \${d.error||'unknown error'}\`;renderTurnMeta(esAi,d.turnUsage)}
       else if(ev==='done'){
         esAi.classList.remove('streaming');
-        if(d.usage){usage.input=d.usage.input||usage.input;usage.output=d.usage.output||usage.output;usage.cost=d.usage.cost||0;fmtUsage()}
+        if(d.usage){usage.input=d.usage.input??usage.input;usage.output=d.usage.output??usage.output;usage.cost=d.usage.cost??usage.cost;fmtUsage()}
         esAi.innerHTML=md(esReply||(d.reply)||'(empty)')+(d.aborted?'<div class="muted" style="font-size:11px;margin-top:4px">■ stopped</div>':'');
+        renderTurnMeta(esAi,d.turnUsage);
         esAi=null;esReply='';setStop(false);
         api('/api/history').then(r=>{showEmpty();renderHistory(r.history||[])}).catch(()=>{});getState();
       }
@@ -1032,8 +1077,41 @@ export const DASHBOARD_HTML = `<!doctype html>
       const es=new EventSource('/api/turn/stream');
       for(const t of['start','text','tool_start','tool_end','status','todos','usage','error','done'])es.addEventListener(t,e=>{try{esFrame(t,JSON.parse(e.data))}catch{}});
     }catch{}
-    input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}if(e.key==='Escape')curAbort?.abort()};
-    input.oninput=()=>{input.style.height='24px';input.style.height=Math.min(input.scrollHeight,160)+'px'};
+    function resizeInput(){input.style.height='24px';input.style.height=Math.min(input.scrollHeight,160)+'px'}
+    function completeProviderModel(){
+      const caret=input.selectionStart;if(input.selectionEnd!==caret)return false;
+      let state=tabCycle;
+      if(!(state&&caret===state.start+state.current.length&&input.value.slice(state.start,caret)===state.current)){
+        const before=input.value.slice(0,caret),match=before.match(/[^\\s]+$/);if(!match)return false;
+        const token=match[0],candidates=[...new Set(providers.flatMap(p=>[p.id,p.name,p.model].filter(Boolean)))];
+        const matches=candidates.filter(x=>x.toLowerCase().startsWith(token.toLowerCase()));if(!matches.length)return false;
+        state={start:caret-token.length,matches,index:-1,current:token};
+      }
+      state.index=(state.index+1)%state.matches.length;
+      const next=state.matches[state.index],end=state.start+state.current.length;
+      input.value=input.value.slice(0,state.start)+next+input.value.slice(end);
+      input.setSelectionRange(state.start+next.length,state.start+next.length);
+      state.current=next;tabCycle=state;resizeInput();return true;
+    }
+    function recallPrompt(direction){
+      if(direction<0){
+        if(promptHistoryIndex===promptHistory.length)promptDraft=input.value;
+        if(promptHistoryIndex<=0)return false;
+        promptHistoryIndex--;input.value=promptHistory[promptHistoryIndex];
+      }else{
+        if(promptHistoryIndex>=promptHistory.length)return false;
+        promptHistoryIndex++;input.value=promptHistoryIndex===promptHistory.length?promptDraft:promptHistory[promptHistoryIndex];
+      }
+      tabCycle=null;resizeInput();input.setSelectionRange(input.value.length,input.value.length);return true;
+    }
+    input.onkeydown=e=>{
+      if(e.key==='Tab'&&completeProviderModel()){e.preventDefault();return}
+      if(e.key==='ArrowUp'&&!input.value.slice(0,input.selectionStart).includes('\\n')&&recallPrompt(-1)){e.preventDefault();return}
+      if(e.key==='ArrowDown'&&!input.value.slice(input.selectionEnd).includes('\\n')&&recallPrompt(1)){e.preventDefault();return}
+      if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}
+      if(e.key==='Escape'){e.preventDefault();stopTurn()}
+    };
+    input.oninput=()=>{tabCycle=null;resizeInput()};
     messages.addEventListener('click',e=>{const b=e.target.closest('.prompt');if(!b)return;input.value=b.dataset.prompt;send()});
     function renderHistory(list){
       hideEmpty();
@@ -1050,13 +1128,20 @@ export const DASHBOARD_HTML = `<!doctype html>
       }
       scroll();
     }
+    function sessionUpdatedAt(value){
+      const time=Date.parse(value||'');if(!Number.isFinite(time))return 'time unknown';
+      const age=Math.max(0,Date.now()-time);
+      if(age<60000)return 'just now';
+      if(age<3600000)return Math.floor(age/60000)+'m ago';
+      if(age<86400000)return Math.floor(age/3600000)+'h ago';
+      return new Date(time).toLocaleDateString();
+    }
     function renderSessions(){
       setText('chatCount',sessions.length);
       $('sessions').innerHTML=sessions.length?sessions.map(s=>{
-        const dt=s.updatedAt?new Date(s.updatedAt):null;
-        const when=(dt&&!isNaN(dt))?dt.toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):sessionLabel(s.file);
+        const when=sessionUpdatedAt(s.updatedAt);
         return \`<div class="tbl-row ses \${s.file===currentFile?'on':''}">
-          <button class="nm" data-file="\${esc(s.file)}" title="\${esc(s.file)}" style="background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">\${esc(s.title||sessionLabel(s.file))}\${previewFile===s.file?' <span class="tagm">preview</span>':''}</button>
+          <button class="nm" data-file="\${esc(s.file)}" title="\${esc(s.cwd||s.file)}" style="background:none;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span>\${esc(s.title||sessionLabel(s.file))}\${previewFile===s.file?' <span class="tagm">preview</span>':''}</span><span class="sub" style="display:block">\${esc([s.provider,baseName(s.cwd)].filter(Boolean).join(' · '))}</span></button>
           <span class="tagm">\${s.turns||0}</span>
           <span class="tagm" style="color:var(--dim)">\${esc(when)}</span>
           <span class="mo">\${esc(s.model||'—')}</span>
@@ -1088,12 +1173,12 @@ export const DASHBOARD_HTML = `<!doctype html>
       const t=$('sessionTitle');t.dataset.fixed='1';setTitle((sessions.find(x=>x.file===file)?.title)||sessionLabel(file));
       getState();
     }
-    async function deleteChat(file){if(!file||!confirm('Delete this session? This cannot be undone.'))return;const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'delete',file})});if(r.error){addError(r.error);return}if(currentFile===file){currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail()}await loadSessions(currentFile);getState()}
+    async function deleteChat(file){if(!file||!confirm('Delete this session? This cannot be undone.'))return;const r=await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'delete',file})});if(r.error){addError(r.error);return}if(currentFile===file){currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:null};fmtUsage();renderRail()}await loadSessions(currentFile);getState()}
     $('sessions').onclick=e=>{const del=e.target.closest('[data-del]');if(del){deleteChat(del.dataset.del);return}const b=e.target.closest('.nm[data-file]');if(b)openSession(b.dataset.file)};
     async function newChat(){
       previewFile=null;
       await api('/api/session',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'new'})});
-      currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:0};fmtUsage();renderRail();renderSessions();setText('execTool','—');
+      currentFile=null;$('sessionTitle').dataset.fixed='';setTitle('');showEmpty();activity=[];todos=[];usage={input:0,output:0,cost:null};fmtUsage();renderRail();renderSessions();setText('execTool','—');
       showPage('chat');input.focus();
     }
     $('newChat').onclick=newChat;
@@ -1118,9 +1203,10 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('attach').onclick=()=>$('file').click();
     $('file').onchange=async()=>{const files=[...$('file').files];$('file').value='';for(const f of files){if(f.size>8*1024*1024){addError(f.name+': over 8MB');continue}const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(f)});const r=await api('/api/image',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({data,name:f.name})});if(r.error){addError(r.error);continue}pendingImages=r.count;const c=document.createElement('span');c.className='img-chip';c.textContent=f.name+' ('+r.count+')';$('imgChips').appendChild(c)}};
     /* approvals */
-    let lastApprovalHtml=null;
-    async function pollApprovals(){try{
-      const [a,q]=await Promise.all([api('/api/approvals'),api('/api/questions')]);
+    let lastApprovalHtml=null,approvalRefresh=0;
+    async function pollApprovals(approvalSnapshot){const refresh=++approvalRefresh;try{
+      const [a,q]=await Promise.all([approvalSnapshot===undefined?api('/api/approvals'):approvalSnapshot,api('/api/questions')]);
+      if(refresh!==approvalRefresh)return;
       window._qopts=window._qopts||{};
       const qCards=(q||[]).map(x=>{
         window._qopts[x.id]=x.options||[];
@@ -1137,6 +1223,8 @@ export const DASHBOARD_HTML = `<!doctype html>
       // input's value and focus on every 1s poll otherwise.
       if(html!==lastApprovalHtml){lastApprovalHtml=html;$('approvalStack').innerHTML=html}
     }catch{}}
+    const approvalEvents=new EventSource('/api/approvals/stream');
+    approvalEvents.addEventListener('approvals',e=>{try{pollApprovals(JSON.parse(e.data))}catch{}});
     $('approvalStack').onclick=async e=>{
       const qb=e.target.closest('[data-qopt],[data-qsend],[data-qskip]');
       if(qb){const card=qb.closest('.question-card');const id=Number(card.dataset.qid);const opts=window._qopts?.[id]||[];
@@ -1151,12 +1239,13 @@ export const DASHBOARD_HTML = `<!doctype html>
     function renderMcpPage(ms){
       $('mcpPageCount').textContent=ms.length?ms.length+' server'+(ms.length===1?'':'s'):'';
       $('mcpPageList').innerHTML=ms.length?ms.map((m,i)=>{
-        const ep=m.url||([m.command||'',...(m.args||[])].join(' ').trim())||'';
-        const state=m.disabled?'disabled':(m.activated?'active':'lazy');
+        const ep=m.endpoint||m.transport||'';
+        const state=m.disabled?'disabled':m.error?'error':!m.connected?'disconnected':!m.tools?'connected · no tools':(m.activated?'active':'connected · lazy');
         const tools=(m.toolNames&&m.toolNames.length)?\`<details><summary>\${m.tools} tool\${m.tools===1?'':'s'} — show</summary><div class="mcp-tools">\${m.toolNames.map(t=>\`<span>\${esc(t)}</span>\`).join('')}</div></details>\`:\`<span class="muted" style="font-size:11.5px">\${m.tools||0} tools</span>\`;
         return \`<div class="mcp-card\${m.disabled?' off':''}">
-          <div class="mcp-card-head"><span class="mcp-badge \${m.url?'http':''} \${m.disabled?'off':''}">\${esc(m.transport||'stdio')}</span><strong>\${esc(m.name)}</strong><span class="muted" style="font-size:11px">\${state}</span></div>
+          <div class="mcp-card-head"><span class="mcp-badge \${m.transport==='http'?'http':''} \${m.disabled?'off':''}">\${esc(m.transport||'stdio')}</span><strong>\${esc(m.name)}</strong><span class="muted" style="font-size:11px">\${state}</span></div>
           <div class="endpoint">\${esc(ep)}</div>
+          \${m.error?\`<div class="muted" style="color:var(--red);font-size:11px">\${esc(m.error)}</div>\`:''}
           \${tools}
           <div class="mcp-card-acts"><button data-tg="\${i}">\${m.disabled?'Enable':'Disable'}</button><button class="danger-btn" data-rm="\${i}">Remove</button></div>
         </div>\`;
@@ -1244,7 +1333,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     /* provider settings */
     const fillProv=()=>{
       const id=$('pProvider').value,p=providers.find(x=>x.id===id);
-      $('pName').value=p?.name||'';$('pModel').value=p?.model||'';$('pMsg').textContent='';
+      $('pName').value=p?.name||'';$('pUrl').value=p?.baseUrl||'';$('pModel').value=p?.model||'';$('pMsg').textContent='';
       setText('provFormTitle',p?.name||'Provider settings');
       setText('provFormSub',p?(p.active?'active provider':'not active'):'');
     };
@@ -1293,6 +1382,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       if(!confirm('Undo last turn? Workspace files will be restored to the previous checkpoint.'))return;
       const d=await api('/api/undo',{method:'POST'});
       $('diffBody').textContent=d.error||d.message||'Undo requested';
+      refreshCheckpoints();
     };
     /* command palette */
     let palIdx=0,palItems=[];

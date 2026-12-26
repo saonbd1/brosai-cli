@@ -168,6 +168,9 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
         model: provider.model,
         cwd: session.cwd,
         history: safeHistory(session.history),
+        usage: session.usage,
+        costUsd: session.costUsd,
+        steps: session.steps,
       });
     } catch {} // persistence is best-effort mid-turn; the final save below reports failures
   };
@@ -283,6 +286,9 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     model: provider.model,
     cwd: session.cwd,
     history: session.history,
+    usage: session.usage,
+    costUsd: session.costUsd,
+    steps: session.steps,
   });
   lastPersist = Date.now();
 
