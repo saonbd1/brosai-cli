@@ -49,6 +49,10 @@ class McpClient {
     this.cfg = cfg;
   }
 
+  get connected(): boolean {
+    return !!this.proc && this.proc.exitCode === null && this.proc.signalCode === null;
+  }
+
   async start(): Promise<void> {
     if (!this.cfg.command) throw new Error(`MCP server "${this.name}" has no command`);
     // env values of the form "$(cmd)" are evaluated at spawn time (e.g. "$(gh auth token)")
@@ -273,6 +277,8 @@ export interface McpBridge {
   /** All bridged tool defs, ordered by config order (stable across syncs — helps prompt caching). */
   readonly toolDefs: ToolDef[];
   readonly servers: string[];
+  /** Safe connection-failure summaries; raw server output stays in local CLI logs. */
+  readonly errors: Record<string, string>;
   close: () => void;
   /**
    * Reconcile connections with the on-disk config: connect new/changed servers,
@@ -286,6 +292,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
   const warn = onWarn ?? (() => {});
   const clients = new Map<string, McpClient | McpHttpClient>();
   const defsByServer = new Map<string, ToolDef[]>();
+  const errors = new Map<string, string>();
   let lastCfg: Record<string, McpServerConfig> = {};
 
   const makeClient = (name: string, cfg: McpServerConfig) =>
@@ -321,10 +328,12 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
           }
           try {
             const r = await c.callTool(t.name, argObj);
+            errors.delete(name);
             invalidateFileListCache(); // MCP tools can mutate the workspace
             const out = r.content.length > 30_000 ? r.content.slice(0, 30_000) + "\n…[truncated]" : r.content;
             return { ok: !r.isError, output: out };
           } catch (e) {
+            errors.set(name, safeFailure(e));
             return { ok: false, output: `MCP error (${name}/${t.name}): ${e instanceof Error ? e.message : String(e)}` };
           }
         },
@@ -349,6 +358,19 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
 
   const failMsg = (name: string, e: unknown, c?: { stderr: string }) =>
     `MCP server "${name}" failed to start: ${e instanceof Error ? e.message : String(e)}${c?.stderr ? ` — stderr: ${c.stderr.slice(-300)}` : ""}`;
+  const safeFailure = (e: unknown): string => {
+    const error = e instanceof Error ? e as Error & { code?: string } : undefined;
+    if (error?.code === "ENOENT") return "Command not found";
+    if (error?.code === "EACCES") return "Command could not be launched";
+    const message = error?.message ?? "";
+    const status = /\bHTTP\s+(\d{3})\b/i.exec(message)?.[1];
+    if (status) return `HTTP endpoint returned ${status}`;
+    if (/timed?\s*out|timeout|aborted/i.test(message)) return "Connection timed out";
+    if (/connection refused/i.test(message)) return "Connection refused";
+    const exitCode = /exited \(code (-?\d+)\)/i.exec(message)?.[1];
+    if (exitCode) return `Process exited (code ${exitCode})`;
+    return "Connection failed; see local CLI logs for details";
+  };
 
   // Disabled servers stay in config but never connect — treated as absent here.
   const enabledOnly = (cfg: Record<string, McpServerConfig>) =>
@@ -366,7 +388,9 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
       if (r.status === "fulfilled") {
         clients.set(name, r.value.client);
         defsByServer.set(name, r.value.defs);
+        errors.delete(name);
       } else {
+        errors.set(name, safeFailure(r.reason));
         warn(failMsg(name, r.reason));
       }
     });
@@ -382,38 +406,54 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
       }
       return out;
     },
-    get servers() { return [...clients.keys()]; },
+    get servers() {
+      const connected: string[] = [];
+      for (const [name, client] of clients) {
+        if (client instanceof McpClient && !client.connected) {
+          errors.set(name, "Process exited; reconnect MCP server");
+          continue;
+        }
+        connected.push(name);
+      }
+      return connected;
+    },
+    get errors() { return Object.fromEntries(errors); },
     close() { for (const c of clients.values()) c.close(); clients.clear(); defsByServer.clear(); },
     async sync() {
       const cfg = enabledOnly(readConfig().mcpServers ?? {});
       const added: string[] = [], removed: string[] = [];
+      const syncErrors: Record<string, string> = {};
       const same = (a?: McpServerConfig, b?: McpServerConfig) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      for (const name of errors.keys()) if (!cfg[name]) errors.delete(name);
       // Drop removed or reconfigured servers — only those connections change.
       for (const name of [...clients.keys()]) {
         if (!cfg[name] || !same(cfg[name], lastCfg[name])) {
           clients.get(name)!.close();
           clients.delete(name);
           defsByServer.delete(name);
+          errors.delete(name);
           if (!cfg[name]) removed.push(name);
         }
       }
       // Connect added or reconfigured servers.
-      const errors: Record<string, string> = {};
       for (const name of Object.keys(cfg)) {
         if (clients.has(name)) continue;
         try {
           const r = await connectOne(name, cfg[name]);
           clients.set(name, r.client);
           defsByServer.set(name, r.defs);
+          errors.delete(name);
           added.push(name);
         } catch (e) {
           const msg = failMsg(name, e);
           warn(msg);
-          errors[name] = msg;
+          const safe = safeFailure(e);
+          errors.set(name, safe);
+          syncErrors[name] = safe;
         }
       }
       lastCfg = cfg;
-      return { added, removed, errors };
+      return { added, removed, errors: syncErrors };
     },
   };
 }

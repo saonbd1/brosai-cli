@@ -7,10 +7,16 @@ VER="${1:?usage: ./release.sh <version>}"
 VER="${VER#v}"   # accept "0.6.32" or "v0.6.32" — the tag always gets exactly one v
 [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]] || { echo "bad version: $VER (expected e.g. 0.6.32)"; exit 1; }
 TAG="v$VER"
+REPLACE_EXISTING_RELEASE="${BROSAI_REPLACE_EXISTING_RELEASE:-0}"
 command -v bun >/dev/null || { echo "bun required"; echo "  curl -fsSL https://bun.sh/install | bash"; exit 1; }
 command -v gh  >/dev/null || { echo "gh required (github cli, authenticated)"; exit 1; }
 
 cd "$(dirname "$0")"
+
+if [[ "$REPLACE_EXISTING_RELEASE" == "1" ]]; then
+  gh release view "$TAG" --json tagName >/dev/null || { echo "cannot replace $TAG: existing GitHub release was not found"; exit 1; }
+  git tag -d "$TAG" >/dev/null 2>&1 || true
+fi
 
 echo "==> checking embedded modules"
 node tools/check-embeds.mjs || { echo "embedded module check failed — fix before releasing"; exit 1; }
@@ -26,7 +32,7 @@ bun build src/cli.ts --compile --target=bun-windows-x64 --outfile brosai.exe
 echo "==> committing version bump"
 git add src/update.ts
 if ! git diff --cached --quiet; then
-  git commit -m "release: v$VER"
+  git commit -m "release: v$VER" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>"
   git push origin HEAD
 fi
 
@@ -63,21 +69,34 @@ else
 fi
 mv /tmp/cl-new.md CHANGELOG.md
 git add CHANGELOG.md
-git commit -m "docs: changelog for $TAG" && git push origin HEAD
+git commit -m "docs: changelog for $TAG" -m "Co-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>" && git push origin HEAD
 
 echo "==> zipping source"
 git archive --format=zip --prefix="brosai-cli-$VER/" HEAD -o "/tmp/brosai-src-$VER.zip"
 
-echo "==> tagging $TAG"
-git tag -a "$TAG" -m "Release $TAG" || true
-git push origin "$TAG"
+echo "==> generating checksums"
+node -e 'const {createHash}=require("node:crypto");const {readFileSync}=require("node:fs");const {basename}=require("node:path");for(const file of process.argv.slice(1))console.log(createHash("sha256").update(readFileSync(file)).digest("hex")+"  "+basename(file));' \
+  brosai-linux brosai.exe "/tmp/brosai-src-$VER.zip" > /tmp/SHA256SUMS
 
-echo "==> checksums"
-( cd "$(pwd)" && sha256sum brosai-linux brosai.exe > /tmp/SHA256SUMS && cat /tmp/SHA256SUMS )
+echo "==> tagging $TAG"
+if [[ "$REPLACE_EXISTING_RELEASE" == "1" ]]; then
+  git tag -fa "$TAG" -m "Release $TAG"
+  git push --force origin "$TAG"
+else
+  git tag -a "$TAG" -m "Release $TAG" || true
+  git push origin "$TAG"
+fi
 
 echo "==> creating release"
-gh release create "$TAG" \
-  brosai-linux brosai.exe "/tmp/brosai-src-$VER.zip#brosai-src-$VER.zip" /tmp/SHA256SUMS \
-  --title "$TAG" --generate-notes
+if [[ "$REPLACE_EXISTING_RELEASE" == "1" ]]; then
+  gh release upload "$TAG" \
+    brosai-linux brosai.exe "/tmp/brosai-src-$VER.zip#brosai-src-$VER.zip" /tmp/SHA256SUMS \
+    --clobber
+  gh release edit "$TAG" --title "$TAG" --notes-file /tmp/cl-section.md
+else
+  gh release create "$TAG" \
+    brosai-linux brosai.exe "/tmp/brosai-src-$VER.zip#brosai-src-$VER.zip" /tmp/SHA256SUMS \
+    --title "$TAG" --generate-notes
+fi
 
 echo "done: https://github.com/saonbd1/brosai-cli/releases/tag/$TAG"

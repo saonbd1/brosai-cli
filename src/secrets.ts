@@ -59,6 +59,23 @@ export function resolveApiKey(providerId: string, stored?: ProviderSettings): { 
   return {};
 }
 
+export function isProviderConfigured(providerId: string, stored?: ProviderSettings): boolean {
+  const def = getProvider(providerId);
+  return !!def?.noKey || !!resolveApiKey(providerId, stored).apiKey;
+}
+
+export function safeProviderBaseUrl(value?: string): string | undefined {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return undefined;
+    if ([...url.searchParams.keys()].some((key) => /key|token|secret|password|auth/i.test(key))) return undefined;
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function resolveProvider(opts: {
   providerId?: string;
   model?: string;

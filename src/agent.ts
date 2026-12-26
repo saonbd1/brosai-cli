@@ -7,8 +7,8 @@ import type { ResolvedProvider } from "./secrets.ts";
 
 export interface AgentEvents {
   onText?: (delta: string) => void;
-  onToolStart?: (name: string, args: string) => void;
-  onToolEnd?: (name: string, result: ToolResult) => void;
+  onToolStart?: (name: string, args: string, callId?: string) => void;
+  onToolEnd?: (name: string, result: ToolResult, callId?: string) => void;
   onUsage?: (input: number, output: number) => void;
   /** Phase updates for UIs: "step N", "compacting context", etc. */
   onStatus?: (text: string) => void;
@@ -194,7 +194,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
       // batch; state-changing calls break the batch and run strictly in order.
       if (parallelSafe(toolCalls[i], defs)) while (j < toolCalls.length && j - i < MAX_PARALLEL && parallelSafe(toolCalls[j], defs)) j++;
       const batch = toolCalls.slice(i, j);
-      for (const tc of batch) opts.events?.onToolStart?.(tc.name, tc.arguments);
+      for (const tc of batch) opts.events?.onToolStart?.(tc.name, tc.arguments, tc.id);
       const timed = async (tc: { id: string; name: string; arguments: string }) => {
         const t0 = Date.now();
         try {
@@ -217,7 +217,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
             return p;
           }));
       batch.forEach((tc, k) => {
-        opts.events?.onToolEnd?.(tc.name, results[k]);
+        opts.events?.onToolEnd?.(tc.name, results[k], tc.id);
         pushNew({ role: "tool", tool_call_id: tc.id, name: tc.name, content: results[k].output });
       });
       i = j;

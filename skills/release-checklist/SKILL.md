@@ -14,8 +14,9 @@ Use when the user asks to release, ship, or cut a new version.
    - bump `VERSION` in `src/update.ts` and commit it
    - build `brosai-linux` and `brosai.exe` (Bun compile)
    - zip the source as `brosai-src-<version>.zip`
-   - commit, tag `v<version>`, push, and create the GitHub release with all three assets
-3. Verify: `gh release view v<version> --json assets` shows `brosai-linux`, `brosai.exe`, `brosai-src-<version>.zip`; run `./brosai-linux -v` to confirm the version string.
+   - generate `SHA256SUMS` for all three artifacts
+   - commit, tag `v<version>`, push, and create the GitHub release with all four assets
+3. Verify: `gh release view v<version> --json assets` shows `brosai-linux`, `brosai.exe`, `brosai-src-<version>.zip`, and `SHA256SUMS`; run `./brosai-linux -v` to confirm the version string.
 4. Copy `brosai.exe` to the user's Windows locations if they exist:
    - `/mnt/c/Users/<user>/brosai.exe`
    - `/mnt/c/Users/<user>/AppData/Local/brosai/brosai.exe`

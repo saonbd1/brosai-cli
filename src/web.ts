@@ -4,6 +4,7 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { VERSION } from "./update.ts";
 import { loadSession } from "./session.ts";
+import type { Checkpoint } from "./checkpoint.ts";
 import { toolStats } from "./toolstats.ts";
 import {
   adminAuthEnabled, validAdminToken, clearSessionCookie,
@@ -31,18 +32,22 @@ export interface WebTodo {
 }
 
 export interface McpServerInfo {
+  /** Dashboard-safe summary; never includes configured headers, env values, or argv. */
   name: string;
-  command?: string;
-  args?: string[];
-  url?: string;
-  headers?: Record<string, string>;
+  endpoint?: string;
+  transport?: "stdio" | "http";
   disabled?: boolean;
+  connected?: boolean;
+  error?: string;
+  tools?: number;
+  toolNames?: string[];
+  activated?: boolean;
 }
 
 export interface WebState {
   mode: "act" | "plan";
   provider: { id: string; name: string; model: string };
-  providers: { id: string; name: string; model?: string; active: boolean }[];
+  providers: { id: string; name: string; model?: string; baseUrl?: string; active: boolean; configured: boolean; keyRequired: boolean }[];
   mcp: McpServerInfo[];
   cwd?: string;
   sessionFile?: string | null;
@@ -71,6 +76,8 @@ export interface WebControl {
   toggleMcp?(name: string): Promise<{ ok: boolean; error?: string }>;
   getDiff?(): Promise<{ diff?: string; error?: string }>;
   undo?(): Promise<{ message?: string; error?: string }>;
+  listCheckpoints?(): Checkpoint[];
+  getUsage?(): { session: { input: number; output: number; costUsd: number | null; steps: number }; lifetime: { input: number; output: number; costUsd: number } | null };
   listSessions?(): { file: string; updatedAt: string; provider: string; model: string; cwd: string; turns: number; title?: string }[];
   newSession?(): void;
   loadSession?(file: string): Promise<{ ok: boolean; error?: string; history?: { role: string; content: string; images?: number }[] }>;
@@ -93,7 +100,12 @@ export interface WebBridge {
   approvals: WebApproval[];
   /** Called for each user message; returns the agent's reply text.
    *  When the request asks for streaming, `emit` sends live agent events. */
-  onMessage: (text: string, emit?: WebEmit, signal?: AbortSignal) => Promise<{ reply: string; error?: string; usage?: { input: number; output: number; cost: number | null } }>;
+  onMessage: (text: string, emit?: WebEmit, signal?: AbortSignal) => Promise<{
+    reply: string;
+    error?: string;
+    usage?: { input: number; output: number; cost: number | null };
+    turnUsage?: { input: number; output: number; cost: number | null; steps: number; durationMs: number };
+  }>;
   /** Push the current approval list to SSE subscribers — wire to makeWebApprover's onPending. */
   notifyApprovals?: () => void;
   close: () => void;
@@ -360,6 +372,12 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
       if (req.method === "GET" && url.pathname === "/api/diff" && ctl?.getDiff) {
         return json(200, await ctl.getDiff());
       }
+      if (req.method === "GET" && url.pathname === "/api/checkpoints" && ctl?.listCheckpoints) {
+        return json(200, { checkpoints: ctl.listCheckpoints() });
+      }
+      if (req.method === "GET" && url.pathname === "/api/usage" && ctl?.getUsage) {
+        return json(200, ctl.getUsage());
+      }
       if (req.method === "POST" && url.pathname === "/api/undo" && ctl?.undo) {
         if (busy) return json(409, { error: "agent is busy; stop the current turn first" });
         return json(200, await ctl.undo());
@@ -534,7 +552,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
           busy = true;
           try {
             const r = await opts.onMessage(String(text).slice(0, 20_000), emit, ac.signal);
-            emit(r.error ? "error" : "done", r.error ? { error: r.error } : { reply: r.reply, aborted: ac.signal.aborted, usage: r.usage });
+            emit(r.error ? "error" : "done", r.error ? { error: r.error, turnUsage: r.turnUsage } : { reply: r.reply, aborted: ac.signal.aborted, usage: r.usage, turnUsage: r.turnUsage });
           } catch (e) {
             emit("error", { error: e instanceof Error ? e.message : String(e) });
           } finally {

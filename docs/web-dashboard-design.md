@@ -226,10 +226,12 @@ Three-column on desktop; collapses to chat + slide-over panels on narrow screens
 
 ### 5.5 MCP panel
 
-- Server list rows: name, transport icon (⌨ stdio / 🌐 http), command or URL,
-  tool count, status dot, remove button.
+- Server list rows: name, transport icon (⌨ stdio / 🌐 http), redacted host/local-process label,
+  tool count, connected/lazy/error status, remove button. Connection failures show a safe
+  summary; raw stderr, command arguments, environment values, and HTTP headers stay out
+  of dashboard state.
 - Add form: name, transport toggle, command+args OR url, env/headers JSON, "connect"
-  button with spinner → success/error (show stderr on failure).
+  button with spinner → success/error (show a safe diagnostic; raw stderr remains local).
 
 ---
 
@@ -241,31 +243,26 @@ Three-column on desktop; collapses to chat + slide-over panels on narrow screens
 |---|---|---|
 | GET | `/` | Dashboard HTML |
 | GET | `/api/ping` | Health check |
-| GET | `/api/state` | `{mode, provider, providers[], mcp[]}` |
-| POST | `/api/message` | `{text}` → `{reply, error?}` (blocking; streams internally) |
+| GET | `/api/state` | `{mode, provider, providers[], mcp[]}` with key readiness, credential-free provider base URLs, and safe MCP status; no keys, headers, or process arguments |
+| POST | `/api/message` | `{text, stream:true}` → SSE turn events; blocking JSON is also supported |
 | GET | `/api/approvals` | Pending approvals `[{id, cmd}]` |
+| GET | `/api/approvals/stream` | Server-Sent Events for immediate approval updates |
 | POST | `/api/approve` | `{id, ok, all}` resolve approval |
 | POST | `/api/mode` | `{mode: act\|plan}` |
 | POST | `/api/provider` | `{id}` switch provider |
 | POST | `/api/mcp/add` | `{name, transport, command/args/env \| url/headers}` |
 | POST | `/api/mcp/remove` | `{name}` |
-
-### Proposed endpoints the design should assume (backend work needed)
-
-| Method | Path | Purpose |
-|---|---|---|
 | GET | `/api/sessions` | List saved sessions |
-| POST | `/api/session/new` `/api/session/load` | Session management |
-| GET | `/api/usage` | Session + lifetime token/cost stats |
-| GET | `/api/diff` | Workspace diff vs. last checkpoint |
-| POST | `/api/undo` | Rollback to checkpoint |
-| GET | `/api/checkpoints` | Checkpoint list |
-| GET | `/api/todos` | Current todo list |
-| POST | `/api/image` | Attach image (base64) to next message |
-| GET | `/api/events` (SSE) or WS | **Streaming**: token deltas, tool_start/tool_end, usage — replaces blocking `/api/message` + polling |
+| POST | `/api/session` | Create, load, or delete a session |
+| GET | `/api/usage` | Current-session and lifetime usage totals |
+| GET | `/api/checkpoints` | Workspace checkpoint history |
+| GET | `/api/diff` | Workspace diff since the latest checkpoint |
+| POST | `/api/undo` | Restore the latest checkpoint |
+| POST | `/api/image` | Attach an image to the next message |
+| GET | `/api/turn/stream` | Reconnect to live or buffered turn events |
 
-> The single biggest UX upgrade available: **replace request/response + 1.5s polling
-> with Server-Sent Events** so tokens, tool calls, and approvals stream live.
+> Turn text, tools, todos, status, usage, completion, and approvals stream over SSE;
+> the browser retains polling as a reconnect/fallback path.
 
 ---
 
