@@ -3,6 +3,22 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.63] — 2026-12-26
+
+### Fixed
+
+- fix: stop memory git sync blocking the event loop
+
+### Security
+
+- security: block SSRF in web_fetch via private hosts, DNS rebinding and redirects
+
+### Changed
+
+- Restore nav-rail dashboard; keep investigating perf
+- Restore classic 3-column dashboard template
+
+
 ## [v0.6.62] — 2026-12-26
 
 ### Added
