@@ -14,7 +14,7 @@
  * files by hand; changes apply on the next turn.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, renameSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { brosDir, readConfig } from "./config.ts";
 
@@ -234,8 +234,30 @@ export function memoryGitRemote(): string {
   return (process.env.BROS_MEMORY_GIT ?? "").trim() || (readConfig().memory?.gitRemote ?? "").trim();
 }
 
-function gitMemory(args: string[]): string {
-  return execFileSync("git", ["-C", memoryRoot(), ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const GIT_TIMEOUT_MS = 20_000;
+
+class GitError extends Error {}
+
+/**
+ * Run a git command, asynchronously (never blocks the event loop) and with a
+ * hard timeout. A sync round against a slow or unreachable remote must not
+ * freeze the CLI — the web dashboard shares this process.
+ */
+function gitMemory(args: string[], timeoutMs = GIT_TIMEOUT_MS): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      "git",
+      ["-C", memoryRoot(), ...args],
+      {
+        encoding: "utf8",
+        timeout: timeoutMs,
+        windowsHide: true,
+        // never let git wait on stdin/host-key/passphrase prompts
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo", SSH_ASKPASS: "echo", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10" },
+      },
+      (err, stdout) => (err ? reject(new GitError(String((err as any).message ?? err).split("\n")[0])) : resolve(String(stdout).trim())),
+    );
+  });
 }
 
 let syncWarned = "";
@@ -282,30 +304,32 @@ function memoryHasSecrets(): string | null {
   return null;
 }
 
-function gitCommitExit(args: string[]): boolean {
-  try { execFileSync("git", ["-C", memoryRoot(), ...args], { stdio: ["ignore", "pipe", "pipe"] }); return true; }
-  catch { return false; }
+async function gitOk(args: string[]): Promise<boolean> {
+  try { await gitMemory(args); return true; } catch { return false; }
 }
 
-function commitAll(message: string): void {
-  gitMemory(["add", "-A"]);
-  if (!gitMemory(["status", "--porcelain"])) return;
+async function commitAll(message: string): Promise<void> {
+  await gitOk(["add", "-A"]);
+  if (!(await gitMemory(["status", "--porcelain"]).catch(() => ""))) return;
   // user identity may be unset on fresh machines — fall back to a local identity
-  if (!gitCommitExit(["commit", "-m", message]) &&
-      !gitCommitExit(["-c", "user.name=brosai", "-c", "user.email=memory@brosai.local", "commit", "-m", message])) {
+  if (!(await gitOk(["commit", "-m", message])) &&
+      !(await gitOk(["-c", "user.name=brosai", "-c", "user.email=memory@brosai.local", "commit", "-m", message]))) {
     syncWarn("commit failed (check git identity)");
   }
 }
 
-function remoteBranch(): string | null {
+async function remoteBranch(): Promise<string | null> {
   for (const b of ["main", "master"]) {
-    try { gitMemory(["rev-parse", "--verify", `origin/${b}`]); return b; } catch {}
+    if (await gitOk(["rev-parse", "--verify", `origin/${b}`])) return b;
   }
   return null;
 }
 
-/** One sync round. Returns a short description of what happened. */
-export function memoryGitSync(): string {
+/**
+ * One sync round. Returns a short description of what happened.
+ * Never throws, never blocks the event loop (all git calls are async + bounded).
+ */
+export async function memoryGitSync(): Promise<string> {
   const remote = memoryGitRemote();
   if (!remote) return "no remote configured";
   const dir = memoryRoot();
@@ -314,50 +338,55 @@ export function memoryGitSync(): string {
       mkdirSync(dir, { recursive: true });
       if (!hasMemoryFiles()) {
         // Fresh machine / empty store: clone whatever the remote has.
-        execFileSync("git", ["clone", remote, dir], { stdio: ["ignore", "pipe", "pipe"] });
+        await new Promise<void>((resolve, reject) => {
+          execFile("git", ["clone", remote, dir], {
+            timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: "utf8",
+            env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "echo", SSH_ASKPASS: "echo", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10" },
+          }, (err) => (err ? reject(new GitError(String((err as any).message ?? err).split("\n")[0])) : resolve()));
+        });
         return "cloned remote memory";
       }
       // Existing memories, no repo yet: baseline-commit, attach remote, merge.
-      gitMemory(["init", "-b", "main"]);
-      commitAll("memory: baseline");
-      try { gitMemory(["remote", "add", "origin", remote]); }
-      catch { gitMemory(["remote", "set-url", "origin", remote]); }
-      gitMemory(["fetch", "origin"]);
-      const rb = remoteBranch();
+      await gitOk(["init", "-b", "main"]);
+      await commitAll("memory: baseline");
+      if (!(await gitOk(["remote", "add", "origin", remote]))) await gitOk(["remote", "set-url", "origin", remote]);
+      await gitOk(["fetch", "origin"]);
+      const rb = await remoteBranch();
       if (rb) {
         // Unrelated histories: merge, preferring local content on conflicts.
-        if (!gitCommitExit(["merge", `origin/${rb}`, "--allow-unrelated-histories", "-X", "ours", "-m", "memory: merge remote"])) {
-          gitMemory(["merge", "--abort"]);
+        if (!(await gitOk(["merge", `origin/${rb}`, "--allow-unrelated-histories", "-X", "ours", "-m", "memory: merge remote"]))) {
+          await gitOk(["merge", "--abort"]);
           syncWarn(`could not merge origin/${rb} — resolve manually in ${dir}`);
           return "merge conflict (manual)";
         }
       }
-      gitMemory(["push", "-u", "origin", "main"]);
+      await gitOk(["push", "-u", "origin", "main"]);
       return "initialized + pushed baseline";
     }
 
     // Steady state: keep remote URL current, commit, integrate, push.
-    try { gitMemory(["remote", "set-url", "origin", remote]); } catch {}
+    await gitOk(["remote", "set-url", "origin", remote]);
     const secretFile = memoryHasSecrets();
     if (secretFile) {
       syncWarn(`skipped sync — ${secretFile} looks like it contains a secret; remove it to resume syncing`);
       return "blocked: secret-like content";
     }
-    commitAll("memory sync");
+    await commitAll("memory sync");
     let pulled = false;
-    try { gitMemory(["pull", "--rebase"]); pulled = true; }
-    catch {
-      const rb = remoteBranch();
+    if (await gitOk(["pull", "--rebase"])) pulled = true;
+    else {
+      const rb = await remoteBranch();
       if (rb) {
-        try { gitMemory(["rebase", `origin/${rb}`]); pulled = true; }
-        catch { try { gitMemory(["rebase", "--abort"]); } catch {} }
+        if (await gitOk(["rebase", `origin/${rb}`])) pulled = true;
+        else await gitOk(["rebase", "--abort"]);
       }
     }
     if (!pulled) { syncWarn("pull --rebase failed (conflict?) — push skipped, will retry"); return "pull failed"; }
     // -u origin HEAD: pushes to the same-named remote branch and sets upstream
     // when missing (first sync after a manual/partial init).
-    try { gitMemory(["push", "-u", "origin", "HEAD"]); syncWarn(""); return "synced"; }
-    catch { syncWarn("push failed (remote ahead or auth?) — will retry"); return "push failed"; }
+    if (await gitOk(["push", "-u", "origin", "HEAD"])) { syncWarn(""); return "synced"; }
+    syncWarn("push failed (remote ahead or auth?) — will retry");
+    return "push failed";
   } catch (e) {
     syncWarn(e instanceof Error ? e.message.split("\n")[0] : String(e));
     return "error";
@@ -367,13 +396,21 @@ export function memoryGitSync(): string {
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 let syncDebounce: ReturnType<typeof setTimeout> | null = null;
 let syncStarted = false;
+let syncInFlight = false;
+
+/** Guarded runner: one round at a time, fire-and-forget, never rejects. */
+function runSync(): void {
+  if (syncInFlight) return;
+  syncInFlight = true;
+  memoryGitSync().catch(() => {}).finally(() => { syncInFlight = false; });
+}
 
 /** Fire a sync ~15s after a memory write (debounced — bursts collapse to one). */
 export function scheduleMemoryGitSync(): void {
   if (!memoryGitRemote() || syncDebounce) return;
   syncDebounce = setTimeout(() => {
     syncDebounce = null;
-    memoryGitSync();
+    runSync();
   }, GIT_SYNC_DEBOUNCE_MS);
   syncDebounce.unref?.();
 }
@@ -382,8 +419,11 @@ export function scheduleMemoryGitSync(): void {
 export function startMemoryGitSync(): void {
   if (syncStarted || !memoryGitRemote()) return;
   syncStarted = true;
-  setImmediate(() => { try { memoryGitSync(); } catch {} });
-  syncTimer = setInterval(() => { try { memoryGitSync(); } catch {} }, GIT_SYNC_EVERY_MS);
+  setImmediate(runSync);
+  syncTimer = setInterval(runSync, GIT_SYNC_EVERY_MS);
   syncTimer.unref?.();
   process.on("exit", () => { /* best effort: nothing — sync is periodic anyway */ });
 }
+
+// keep the reference so the linter doesn't drop the constructor (used by GitError)
+export { GitError };
