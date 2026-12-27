@@ -120,6 +120,10 @@
     .assistant-content .chat-img{display:block;max-width:100%;max-height:420px;border:1px solid var(--line2);border-radius:9px;margin:8px 0;background:var(--card)}
     .assistant-content .md-h{font-weight:600;color:var(--text);margin:12px 0 4px}
     .assistant-content .md-li{padding-left:14px}
+    .assistant-content .md-table-wrap{max-width:100%;overflow-x:auto;margin:10px 0}
+    .assistant-content .md-table{border-collapse:collapse;min-width:360px;width:100%;font-size:13px;line-height:1.5}
+    .assistant-content .md-table th,.assistant-content .md-table td{border:1px solid var(--line2);padding:6px 9px;text-align:left;vertical-align:top}
+    .assistant-content .md-table th{background:var(--panel2);font-weight:600}
     .assistant-content strong{color:var(--text);font-weight:600}
     .thinking{color:var(--muted);display:inline-flex;align-items:center;gap:6px;font-size:12px}
     .thinking .td{width:6px;height:6px;border-radius:50%;background:var(--accent-hi);animation:tblink 1.2s infinite}
@@ -759,12 +763,55 @@
       s=s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g,(m,a,u)=>'<img class="chat-img" src="'+esc(isRemote(u)?unesc(u):fileUrl(u))+'" alt="'+a+'" loading="lazy">');
       s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
       s=s.replace(/(^|[\s(])\*([^*\n]+)\*/g,'$1<em>$2</em>');
+      s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,a,u)=>{const href=isRemote(u)?unesc(u):fileUrl(u)+'&download=1';return'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+a+'</a>'});
+      const tables=[];
+      const splitTableRow=line=>{
+        let row=line.trim();
+        if(row.startsWith('|'))row=row.slice(1);
+        if(row.endsWith('|'))row=row.slice(0,-1);
+        const cells=[];let cell='',tagDepth=0,escaped=false;
+        for(let i=0;i<row.length;i++){
+          const ch=row[i];
+          if(ch==='<'&&!escaped){
+            const end=row.indexOf('>',i+1);
+            if(end>=0){
+              const tag=row.slice(i,end+1);
+              if(/^<\//.test(tag))tagDepth=Math.max(0,tagDepth-1);
+              else if(!/^<(?:img|br|hr)\b/i.test(tag)&&!tag.endsWith('/>'))tagDepth++;
+              cell+=tag;i=end;continue;
+            }
+          }
+          if(ch==='|'&&!tagDepth&&!escaped){cells.push(cell.trim());cell='';continue}
+          if(ch==='\\'&&!escaped){escaped=true;cell+=ch;continue}
+          escaped=false;cell+=ch;
+        }
+        cells.push(cell.trim());
+        return cells.map(c=>c.replace(/\\\|/g,'&#124;'));
+      };
+      const lines=s.split('\n'),rendered=[];
+      for(let i=0;i<lines.length;){
+        const headers=splitTableRow(lines[i]),separator=splitTableRow(lines[i+1]||'');
+        if(headers.length>=2&&separator.length===headers.length&&separator.every(c=>/^:?-{3,}:?$/.test(c))){
+          const align=separator.map(c=>c.startsWith(':')?(c.endsWith(':')?'center':'left'):(c.endsWith(':')?'right':'left'));
+          const rows=[];
+          let j=i+2;
+          while(j<lines.length){
+            const row=splitTableRow(lines[j]);
+            if(row.length!==headers.length||!lines[j].includes('|'))break;
+            rows.push(row);j++;
+          }
+          const cell=(tag,value,index)=>`<${tag} style="text-align:${align[index]}">${value}</${tag}>`;
+          const html='<div class="md-table-wrap"><table class="md-table"><thead><tr>'+headers.map((v,k)=>cell('th',v,k)).join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map((v,k)=>cell('td',v,k)).join('')+'</tr>').join('')+'</tbody></table></div>';
+          tables.push(html);rendered.push('\u0000T'+(tables.length-1)+'\u0000');i=j;
+        }else{rendered.push(lines[i]);i++}
+      }
+      s=rendered.join('\n');
       s=s.replace(/^#{1,4}\s+(.*)$/gm,'<div class="md-h">$1</div>');
       s=s.replace(/^\s*[-*+]\s+(.*)$/gm,'<div class="md-li">• $1</div>');
       s=s.replace(/^\s*\d+\.\s+(.*)$/gm,'<div class="md-li">$&</div>');
-      s=s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,a,u)=>{const href=isRemote(u)?unesc(u):fileUrl(u)+'&download=1';return'<a href="'+esc(href)+'" target="_blank" rel="noopener noreferrer">'+a+'</a>'});
       s=s.replace(/\u0000B(\d+)\u0000/g,(m,i)=>blocks[+i]);
-      return s.replace(/\n/g,'<br>');
+      s=s.replace(/\n/g,'<br>');
+      return s.replace(/\u0000T(\d+)\u0000/g,(m,i)=>tables[+i]);
     }
     function addAssistantText(){
       hideEmpty();const m=document.createElement('div');m.className='message assistant';const c=document.createElement('div');c.className='assistant-content streaming';c.innerHTML='<span class="thinking"><span class="td"></span><span class="td"></span><span class="td"></span></span> Thinking…';m.appendChild(c);messages.appendChild(m);return c

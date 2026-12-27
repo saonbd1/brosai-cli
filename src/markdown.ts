@@ -52,6 +52,8 @@ export class MarkdownRenderer {
   private pending = "";
   private inFence = false;
   private fenceBuf: string[] = [];
+  private tableBuffer: string[] = [];
+  private inTable = false;
 
   /** Feed a text delta; returns ANSI text safe to print now. */
   push(delta: string): string {
@@ -61,6 +63,12 @@ export class MarkdownRenderer {
 
   /** Flush remaining buffered text at end of turn. */
   flush(): string {
+    // Ensure any pending table is flushed
+    if (this.inTable) {
+      const tbl = this.flushTable();
+      this.inTable = false;
+      return tbl + this.drain(true);
+    }
     return this.drain(true);
   }
 
@@ -74,6 +82,11 @@ export class MarkdownRenderer {
       out += this.emitLine(line) + "\n";
     }
     if (final && this.pending) {
+      // If the pending text contains a table, flush it first
+      if (this.inTable) {
+        out += this.flushTable();
+        this.inTable = false;
+      }
       out += this.emitLine(this.pending) + (this.pending.endsWith("\n") ? "" : "\n");
       this.pending = "";
     }
@@ -81,6 +94,7 @@ export class MarkdownRenderer {
   }
 
   private emitLine(line: string): string {
+    // Handle code fences
     if (line.trimStart().startsWith("```")) {
       if (!this.inFence) {
         this.inFence = true;
@@ -91,6 +105,63 @@ export class MarkdownRenderer {
       return `${A.dim}\`\`\`${A.reset}`;
     }
     if (this.inFence) return line; // code content verbatim
+
+    // Detect table rows
+    const trimmed = line.trim();
+    const isTableRow = trimmed.startsWith("|") && trimmed.endsWith("|");
+    if (isTableRow) {
+      this.tableBuffer.push(line);
+      this.inTable = true;
+      return ""; // suppress output until table closed
+    }
+    // Flush any pending table before normal rendering
+    if (this.inTable) {
+      const tbl = this.flushTable();
+      this.inTable = false;
+      return tbl + renderLine(line);
+    }
     return renderLine(line);
+  }
+
+  /** Render accumulated table buffer into a formatted ASCII table */
+  private flushTable(): string {
+    if (!this.tableBuffer.length) return "";
+    const rows = this.tableBuffer.map((r) => {
+      // split on |, keep empty cells
+      return r.split("|").slice(1, -1).map((c) => c.trim());
+    });
+    const widths = [];
+    for (let c = 0; c < rows[0].length; c++) {
+      let max = 0;
+      for (const r of rows) {
+        const w = r[c]?.length ?? 0;
+        if (w > max) max = w;
+      }
+      widths.push(max);
+    }
+    const formatRow = (row: string[]) => {
+      let out = "|";
+      for (let i = 0; i < row.length; i++) {
+        const cell = row[i] ?? "";
+        out += " " + cell.padEnd(widths[i]) + " |";
+      }
+      return out;
+    };
+    let out = "";
+    for (let i = 0; i < rows.length; i++) {
+      // header separator row special handling
+      const isSep = rows[i].every((c) => /^:?-+:?$/.test(c));
+      if (isSep) {
+        out += "|";
+        for (let j = 0; j < widths.length; j++) {
+          out += " " + '-'.repeat(widths[j]) + " |";
+        }
+        out += "\n";
+      } else {
+        out += formatRow(rows[i]) + "\n";
+      }
+    }
+    this.tableBuffer = [];
+    return out;
   }
 }
