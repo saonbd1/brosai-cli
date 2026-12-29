@@ -183,11 +183,11 @@ function cookieToken(req: IncomingMessage): string | undefined {
 }
 
 function sessionCookie(token: string, maxAgeSec: number): string {
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}`;
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${cookieAttrs()}`;
 }
 
 function clearCookie(): string {
-  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+  return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${cookieAttrs()}`;
 }
 
 function currentUser(req: IncomingMessage): UserAccount | null {
@@ -209,6 +209,13 @@ const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
 const OAUTH_STATE_COOKIE = "pb_oauth_state";
+
+/** Optional parent-domain cookie scope (e.g. ".saonbd.bond") so the session
+ *  is also sent to tenant dashboard hosts like app.saonbd.bond. Secure flag
+ *  follows BROS_PUBLIC_URL being https (or BROS_COOKIE_SECURE=1). */
+const COOKIE_DOMAIN = process.env.BROS_COOKIE_DOMAIN?.trim();
+const COOKIE_SECURE = process.env.BROS_COOKIE_SECURE === "1" || PUBLIC_URL.startsWith("https://");
+const cookieAttrs = () => `${COOKIE_DOMAIN ? `; Domain=${COOKIE_DOMAIN}` : ""}${COOKIE_SECURE ? "; Secure" : ""}`;
 
 function googleEnabled(): boolean {
   return Boolean(GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET);

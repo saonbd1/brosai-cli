@@ -59,8 +59,15 @@ export interface SessionState {
   mcpActivated?: Set<string>;
   /** Deferred tool groups/names activated via load_tools this session. */
   loadedTools?: Set<string>;
+  /** Tenant sessions: exclude ~/.brosai rules+skills from the system prompt. */
+  includeGlobalContext?: boolean;
+  /** Tenant sessions: hide global skills / force user-scope memory in tools. */
+  noGlobalSkills?: boolean;
+  memoryUserOnly?: boolean;
   /** JSONL run-log file for this session (created on first turn). */
   logFile?: string;
+  /** Tenant sessions: root dir for session files (instead of ~/.brosai). */
+  sessionDir?: string;
 }
 
 export interface TurnOptions {
@@ -175,7 +182,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
         costUsd: session.costUsd,
         steps: session.steps,
         loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
-      });
+      }, session.sessionDir);
     } catch {} // persistence is best-effort mid-turn; the final save below reports failures
   };
 
@@ -210,7 +217,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     // session.history already ends with this prompt; runAgent appends it
     // itself, so pass the history without it to avoid a duplicate user message.
     history: session.history.slice(0, -1),
-    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd) + memoryPrompt + dateLine,
+    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd, { includeGlobal: session.includeGlobalContext !== false }) + memoryPrompt + dateLine,
     toolDefs: allDefs,
     maxSteps: opts.maxSteps ?? 100,
     contextWindow,
@@ -227,6 +234,8 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
       mcp: session.mcpCtl,
       userId,
       loadedTools: (session.loadedTools ??= new Set<string>()),
+      noGlobalSkills: session.noGlobalSkills,
+      memoryUserOnly: session.memoryUserOnly,
       subagent: async (sp: string, readOnly: boolean) => {
         const childDefs = readOnly
           ? TOOLS.filter((d) => READONLY_TOOLS.has(d.name))
@@ -294,7 +303,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     costUsd: session.costUsd,
     steps: session.steps,
     loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
-  });
+  }, session.sessionDir);
   lastPersist = Date.now();
 
   // Provider failure reported by the agent loop: the partial turn is saved above

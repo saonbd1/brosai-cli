@@ -1180,6 +1180,11 @@ async function main(): Promise<void> {
     const port = Number(pi >= 0 ? argv[pi + 1] : 0) || Number(process.env.BROS_PUBLIC_PORT) || 8421;
     const { startPublicServer } = await import("./publicweb.ts");
     startPublicServer(port);
+    // Per-user agent dashboards (tenantweb) on a second port — point a
+    // hostname like app.<public-host> at it. Same pb_session cookie auth.
+    const tport = Number(process.env.BROS_TENANT_PORT) || port + 1;
+    const { startTenantServer } = await import("./tenantweb.ts");
+    startTenantServer(tport);
     return;
   }
   if (argv[0] === "sessions") {

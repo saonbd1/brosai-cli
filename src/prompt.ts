@@ -51,7 +51,8 @@ function collectMarkdown(dir: string, suffix = ""): string[] {
  *   <cwd>/AGENTS.md, CLAUDE.md, .brosai/rules/*.md, .brosai/skills/<name>/SKILL.md
  *   ~/.brosai/rules/*.md, ~/.brosai/skills/<name>/SKILL.md
  */
-export function loadContextFiles(cwd: string): string {
+export function loadContextFiles(cwd: string, opts?: { includeGlobal?: boolean }): string {
+  const includeGlobal = opts?.includeGlobal !== false;
   const sections: string[] = [];
 
   const rootFiles = ["AGENTS.md", "CLAUDE.md", ".cursorrules"].map((f) => join(cwd, f));
@@ -60,7 +61,9 @@ export function loadContextFiles(cwd: string): string {
     if (t) sections.push(`### ${relative(cwd, p)}\n${t}`);
   }
 
-  const ruleDirs = [join(cwd, ".brosai", "rules"), join(brosDir(), "rules")];
+  const ruleDirs = includeGlobal
+    ? [join(cwd, ".brosai", "rules"), join(brosDir(), "rules")]
+    : [join(cwd, ".brosai", "rules")];
   for (const d of ruleDirs) {
     for (const p of collectMarkdown(d)) {
       const t = readSafe(p);
@@ -69,7 +72,7 @@ export function loadContextFiles(cwd: string): string {
   }
 
   // Skills are indexed, not inlined: full SKILL.md bodies load on demand via the load_skill tool.
-  const skills = listSkills(cwd);
+  const skills = listSkills(cwd, includeGlobal);
   if (skills.length) {
     const lines = skills.map((s) => `- ${s.name} (${s.scope}): ${s.description || "no description"}`);
     sections.push(`### Available skills\nWhen a task matches a skill, call load_skill("<name>") first and follow its instructions.\n${lines.join("\n")}`);

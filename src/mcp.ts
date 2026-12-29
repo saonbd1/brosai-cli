@@ -291,9 +291,12 @@ export interface McpBridge {
   sync: () => Promise<{ added: string[]; removed: string[]; errors: Record<string, string> }>;
 }
 
-/** Connect to all configured MCP servers (in parallel) and return bridged tool definitions. */
-export async function connectMcpServers(onWarn?: (msg: string) => void): Promise<McpBridge> {
+/** Connect to all configured MCP servers (in parallel) and return bridged tool definitions.
+ *  `loadServers` overrides where the config comes from — tenants pass their own
+ *  per-user config instead of the shared ~/.brosai/config.json. */
+export async function connectMcpServers(onWarn?: (msg: string) => void, loadServers?: () => Record<string, McpServerConfig>): Promise<McpBridge> {
   const warn = onWarn ?? (() => {});
+  const servers = () => (loadServers ? loadServers() : readConfig().mcpServers) ?? {};
   const clients = new Map<string, McpClient | McpHttpClient>();
   const defsByServer = new Map<string, ToolDef[]>();
   const errors = new Map<string, string>();
@@ -383,7 +386,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
   // Parallel connect: startup takes about as long as the slowest server, and one
   // failure doesn't block the rest. allSettled preserves config order.
   const boot = async () => {
-    const cfg = enabledOnly(readConfig().mcpServers ?? {});
+    const cfg = enabledOnly(servers());
     lastCfg = cfg;
     const names = Object.keys(cfg);
     const results = await Promise.allSettled(names.map((n) => connectOne(n, cfg[n])));
@@ -424,7 +427,7 @@ export async function connectMcpServers(onWarn?: (msg: string) => void): Promise
     get errors() { return Object.fromEntries(errors); },
     close() { for (const c of clients.values()) c.close(); clients.clear(); defsByServer.clear(); },
     async sync() {
-      const cfg = enabledOnly(readConfig().mcpServers ?? {});
+      const cfg = enabledOnly(servers());
       const added: string[] = [], removed: string[] = [];
       const syncErrors: Record<string, string> = {};
       const same = (a?: McpServerConfig, b?: McpServerConfig) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

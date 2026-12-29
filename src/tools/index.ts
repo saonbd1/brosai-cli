@@ -51,6 +51,10 @@ export interface ToolContext {
   userId?: string;
   /** Deferred tool groups/names activated this session via load_tools. */
   loadedTools?: Set<string>;
+  /** Tenant sessions: hide ~/.brosai global skills (they belong to the host). */
+  noGlobalSkills?: boolean;
+  /** Tenant sessions: force memory scope "user" — "shared" memory feeds the public chat prompt. */
+  memoryUserOnly?: boolean;
 }
 
 export interface ToolResult {
@@ -903,7 +907,7 @@ export const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
-      const scope: MemoryScope = args.scope === "shared" ? "shared" : "user";
+      const scope: MemoryScope = args.scope === "shared" && !ctx.memoryUserOnly ? "shared" : "user";
       const user = resolveUserId(ctx.userId);
       const file = String(args.file ?? "");
       switch (args.action) {
@@ -966,7 +970,7 @@ export const TOOLS: ToolDef[] = [
       if (!/^[a-z0-9][a-z0-9._-]*$/.test(name) || name === "." || name === "..")
         return { ok: false, output: `Invalid skill name: ${args.name}` };
       // project skills shadow global ones with the same name
-      for (const dir of [projectSkillsDir(ctx.cwd), globalSkillsDir()]) {
+      for (const dir of [projectSkillsDir(ctx.cwd), ...(ctx.noGlobalSkills ? [] : [globalSkillsDir()])]) {
         const skillDir = join(dir, name);
         const file = args.path ? resolve(skillDir, String(args.path)) : join(skillDir, "SKILL.md");
         if (!isInside(skillDir, file)) return { ok: false, output: "path escapes the skill directory" };
@@ -982,7 +986,7 @@ export const TOOLS: ToolDef[] = [
           return { ok: false, output: `Read failed: ${e instanceof Error ? e.message : String(e)}` };
         }
       }
-      const avail = listSkills(ctx.cwd).map((s) => s.name);
+      const avail = listSkills(ctx.cwd, !ctx.noGlobalSkills).map((s) => s.name);
       return { ok: false, output: `Skill not found: ${name}${avail.length ? `. Available: ${avail.join(", ")}` : " (no skills installed)"}` };
     },
   },

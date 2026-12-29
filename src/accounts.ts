@@ -182,8 +182,8 @@ export function quotaLimits(): { daily: number; hourly: number } {
   return { daily: Number.isFinite(d) && d > 0 ? Math.floor(d) : 50, hourly: Number.isFinite(h) && h > 0 ? Math.floor(h) : 15 };
 }
 
-export function checkQuota(user: UserAccount): Quota {
-  const { daily, hourly } = quotaLimits();
+export function checkQuota(user: UserAccount, limits?: { daily: number; hourly: number }): Quota {
+  const { daily, hourly } = limits ?? quotaLimits();
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
   const hour = now.getTime();
@@ -216,8 +216,8 @@ export function recordMessage(user: UserAccount): void {
  * parallel calls can't all pass the same pre-check and overshoot the cap.
  * Returns the post-increment Quota, or null when the user isn't stored.
  */
-export function consumeQuota(user: UserAccount): Quota | null {
-  const { daily, hourly } = quotaLimits();
+export function consumeQuota(user: UserAccount, limits?: { daily: number; hourly: number }): Quota | null {
+  const { daily, hourly } = limits ?? quotaLimits();
   const s = load();
   const u = s.users[user.username];
   if (!u) return null;

@@ -61,8 +61,8 @@ function scanDir(dir: string, scope: "global" | "project"): SkillInfo[] {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function listSkills(cwd: string): SkillInfo[] {
-  return [...scanDir(globalSkillsDir(), "global"), ...scanDir(projectSkillsDir(cwd), "project")];
+export function listSkills(cwd: string, includeGlobal = true): SkillInfo[] {
+  return [...(includeGlobal ? scanDir(globalSkillsDir(), "global") : []), ...scanDir(projectSkillsDir(cwd), "project")];
 }
 
 export function getSkill(cwd: string, name: string): SkillInfo | null {
