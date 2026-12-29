@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 
 ### Fixed
 
+- Fix checkpoint git add -A blocking turns on huge workspaces
+
+
+## [v0.6.65] — 2026-12-29
+
+### Fixed
+
 - Checkpoints no longer run `git add -A` when the workspace is `~/.brosai`, the home dir, or a filesystem root — every turn could block for hours on huge state dirs
 - Checkpoint git operations now time out after 120s (SIGKILL) instead of hanging forever
 - Checkpoint excludes large model/binary artifacts (*.gguf, *.safetensors, *.pt, *.bin, *.onnx, models/, *.db, archives)
