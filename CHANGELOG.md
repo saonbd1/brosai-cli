@@ -7,6 +7,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 
 ### Added
 
+- Add per-user tenant dashboards to brosai public
+
+### Changed
+
+- cli: ghost-text placeholder in REPL prompt
+- markdown: render tables missing trailing pipe
+- markdown: normalize confusable unicode in terminal replies
+- cli: add backup and uninstall commands
+- tenantweb: include Domain/Secure attrs when clearing session cookie
+- auth: redirect interstitial + handoff token for password login too
+- publicweb: log oauth callback destination for handoff debugging
+- tenantweb: fix handoff error redirect (non-latin1 char in header)
+- auth: one-time handoff token for chat -> app session transfer
+- accounts: version session tokens (v2) to kill stale-cookie redirect loop
+- public: redirect signed-in users to tenant dashboard
+- tenantweb: public /api/ping health check
+
+
+## [v0.6.69] — 2026-12-29
+
+### Added
+
 - **Per-user tenant dashboards** (`src/tenantweb.ts`): `brosai public` now also serves full agent dashboards on port+1, authenticated by the public `pb_session` cookie. Each user gets an isolated dir (`~/.brosai-tenants/<id>/`) with jailed workspace, own sessions/skills/config/memory, HTTP-only MCP (stdio rejected, SSRF-validated, `manual` activation default), and tenant quota (`BROS_TENANT_DAILY`/`BROS_TENANT_HOURLY`, defaults 100/30)
 - **`brosai backup [out.tar.gz]`**: archives `~/.brosai` (+ `.brosai-tenants`, `.brosai-public`) excluding checkpoints and logs
 - **`brosai uninstall [--purge]`**: removes binary + user PATH entry; keeps data unless `--purge` (typed confirmation)
