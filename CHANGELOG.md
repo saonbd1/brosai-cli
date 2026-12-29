@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.67] — 2026-12-29
+
+### Changed
+
+- Harden shell/keycmd/session edges found in full review
+
+
 ## [v0.6.66] — 2026-12-29
 
 ### Added
