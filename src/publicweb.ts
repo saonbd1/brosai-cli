@@ -287,12 +287,27 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
   if (info.email_verified !== "true" && info.email_verified !== "1") return fail("email not verified");
 
   const user = getOrCreateGoogleUser(info.sub, info.email ?? "");
-  // With a tenant dashboard: hand the session off via a one-time token so the
-  // app host sets its own cookie — robust against mobile browsers that drop
-  // cookies set right before a cross-origin redirect (bounce tracking).
-  const dest = TENANT_URL ? `${TENANT_URL}/auth/handoff?t=${encodeURIComponent(makeHandoffToken(user))}` : "/";
+  const sessionCookieHeader = `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}${cookieAttrs()}`;
   console.log(`[auth] google callback user=${user.username} -> ${TENANT_URL ? "tenant-handoff" : "chat"}`);
-  oauthRedirect(res, dest, `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}${cookieAttrs()}`);
+  if (!TENANT_URL) return oauthRedirect(res, "/", sessionCookieHeader);
+  // Interstitial: some mobile browsers drop cookies or block silent
+  // cross-origin redirects — show a redirect page with a manual link.
+  const dest = `${TENANT_URL}/auth/handoff?t=${encodeURIComponent(makeHandoffToken(user))}`;
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    "set-cookie": sessionCookieHeader,
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'",
+  });
+  return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="0;url=${dest.replace(/"/g, "&quot;")}">
+<title>Signed in — BrosAI</title>
+<style>body{background:#080d1c;color:#eef2ff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.c{text-align:center;max-width:22rem;padding:2rem}.spin{width:34px;height:34px;border:3px solid #1f2d49;border-top-color:#22d3ee;border-radius:50%;margin:0 auto 1.2rem;animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}a{color:#22d3ee}</style></head>
+<body><div class="c"><div class="spin"></div><p>Signed in — redirecting to <b>app.saonbd.bond</b>…</p>
+<p style="color:#9aa8c2;font-size:13px;margin-top:1rem">If you are not redirected automatically, <a href="${dest.replace(/"/g, "&quot;")}">tap here to continue</a>.</p>
+<script>location.replace(${JSON.stringify(dest)});<\/script></div></body></html>`);
 }
 
 /** Providers a BYOK user may point at — hosted APIs only, no local/noKey defs. */
@@ -478,7 +493,7 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
         const r = createUser(username, password);
         if (!r.ok) return json(res, 409, { error: r.error });
         res.writeHead(200, { "content-type": "application/json", "set-cookie": sessionCookie(makeSessionToken(r.user), 30 * 24 * 3600) });
-        return res.end(JSON.stringify({ ok: true, username: r.user.username }));
+        return res.end(JSON.stringify({ ok: true, username: r.user.username, ...(TENANT_URL ? { handoff: `${TENANT_URL}/auth/handoff?t=${encodeURIComponent(makeHandoffToken(r.user))}` } : {}) }));
       }
 
       if (req.method === "POST" && path === "/api/login") {
@@ -488,7 +503,7 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
         const user = verifyUser(username, password);
         if (!user) return json(res, 401, { error: "invalid username or password" });
         res.writeHead(200, { "content-type": "application/json", "set-cookie": sessionCookie(makeSessionToken(user), 30 * 24 * 3600) });
-        return res.end(JSON.stringify({ ok: true, username: user.username }));
+        return res.end(JSON.stringify({ ok: true, username: user.username, ...(TENANT_URL ? { handoff: `${TENANT_URL}/auth/handoff?t=${encodeURIComponent(makeHandoffToken(user))}` } : {}) }));
       }
 
       if (req.method === "POST" && path === "/api/logout") {
