@@ -291,6 +291,7 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
   // app host sets its own cookie — robust against mobile browsers that drop
   // cookies set right before a cross-origin redirect (bounce tracking).
   const dest = TENANT_URL ? `${TENANT_URL}/auth/handoff?t=${encodeURIComponent(makeHandoffToken(user))}` : "/";
+  console.log(`[auth] google callback user=${user.username} -> ${TENANT_URL ? "tenant-handoff" : "chat"}`);
   oauthRedirect(res, dest, `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}${cookieAttrs()}`);
 }
 
