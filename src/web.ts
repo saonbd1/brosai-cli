@@ -69,7 +69,7 @@ export interface WebControl {
   setMode(mode: "act" | "plan"): void;
   setCwd?(path: string): Promise<{ ok: boolean; error?: string }>;
   setProvider(id: string): Promise<{ ok: boolean; error?: string }>;
-  configureProvider?(input: { id?: string; name?: string; baseUrl?: string; apiKey?: string; model?: string; contextWindow?: number }): Promise<{ ok: boolean; error?: string }>;
+  configureProvider?(input: { id?: string; name?: string; baseUrl?: string; apiKey?: string; apiKeyCmd?: string; model?: string; contextWindow?: number }): Promise<{ ok: boolean; error?: string }>;
   listProviderModels?(baseUrl: string, apiKey?: string): Promise<{ models: string[]; error?: string }>;
   addMcp(input: McpAddInput): Promise<{ ok: boolean; error?: string }>;
   removeMcp(name: string): Promise<{ ok: boolean; error?: string }>;

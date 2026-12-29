@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readConfig, saveProviderSettings, type ProviderSettings } from "./config.ts";
 
 export type ProviderApi = "openai-compat" | "anthropic";
@@ -45,7 +46,41 @@ export interface ResolvedProvider {
   contextWindow?: number;
 }
 
+/* apiKeyCmd: resolve a key by running a user-configured command (OS keychain,
+ * pass, op, bw…). Output is treated as a secret — never logged or included in
+ * errors. Results are cached briefly so repeated resolveApiKey calls don't
+ * spawn a process each time. */
+const apiKeyCmdCache = new Map<string, { key?: string; ts: number }>();
+const APIKEY_CMD_TTL_MS = 60_000;
+
+export function execApiKeyCmd(cmd: string): string | undefined {
+  const cached = apiKeyCmdCache.get(cmd);
+  if (cached && Date.now() - cached.ts < APIKEY_CMD_TTL_MS) return cached.key;
+  let key: string | undefined;
+  try {
+    const out = execFileSync(cmd, {
+      encoding: "utf8",
+      timeout: 5_000,
+      maxBuffer: 64 * 1024,
+      shell: true,
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    const v = String(out).trim().split(/\r?\n/)[0]?.trim();
+    if (v) key = v;
+  } catch { /* command missing/failed — treated as no key */ }
+  apiKeyCmdCache.set(cmd, { key, ts: Date.now() });
+  return key;
+}
+
 export function resolveApiKey(providerId: string, stored?: ProviderSettings): { apiKey?: string; source?: string } {
+  // apiKeyCmd wins over a stored plaintext key — setting it is an explicit
+  // opt-in to an external secret store.
+  const cmd = stored?.apiKeyCmd?.trim();
+  if (cmd) {
+    const k = execApiKeyCmd(cmd);
+    if (k) return { apiKey: k, source: "keycmd" };
+  }
   if (typeof stored?.apiKey === "string" && stored.apiKey.trim()) {
     return { apiKey: stored.apiKey.trim(), source: "config" };
   }

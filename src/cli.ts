@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { join, relative, resolve, sep } from "node:path";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import type { AgentEvents } from "./agent.ts";
@@ -8,7 +8,7 @@ import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
 import { loadMemoryPrompt, memorySummary, resolveUserId, startMemoryGitSync } from "./memory.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer, setMcpServerDisabled } from "./mcp.ts";
-import { isProviderConfigured, resolveProvider, safeProviderBaseUrl, storeKey, getProvider, PROVIDERS, type ResolvedProvider } from "./secrets.ts";
+import { isProviderConfigured, resolveProvider, safeProviderBaseUrl, storeKey, getProvider, PROVIDERS, execApiKeyCmd, type ResolvedProvider } from "./secrets.ts";
 import { ConfigCorruptError, brosDir, readConfig, writeConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage, securityMode } from "./config.ts";
 import { formatCost } from "./pricing.ts";
 import { VERSION, pendingUpdate } from "./update.ts";
@@ -346,7 +346,9 @@ async function setupCmd(): Promise<void> {
   else model = (await ask("Model name: ")).trim();
   if (!model) { console.error(C.red("Model required")); process.exit(2); }
 
-  saveProviderSettings(def.id, { apiKey, model, baseUrl }, { setLastUsed: true });
+  // Preserve apiKeyCmd/fastModel/contextWindow if the provider was already configured.
+  const prev = readConfig().providers[def.id]?.settings ?? {};
+  saveProviderSettings(def.id, { ...prev, apiKey, model, baseUrl }, { setLastUsed: true });
   console.log(C.dim(`\nSaved ${def.id}/${model} — testing connection...`));
 
   try {
@@ -361,14 +363,81 @@ async function setupCmd(): Promise<void> {
   }
 }
 
-async function authCmd(providerId: string | undefined, key: string | undefined): Promise<void> {
+/* Keychain backends for `brosai auth <provider> --keychain`. The key never
+ * touches config.json — only a lookup command is stored (apiKeyCmd). */
+function keychainStore(providerId: string, apiKey: string): { ok: boolean; lookupCmd?: string; error?: string } {
+  const isWin = process.platform === "win32";
+  const has = (cmd: string, args: string[] = ["--version"]) => { try { execFileSync(cmd, args, { stdio: "ignore", timeout: 4000 }); return true; } catch { return false; } };
+  try {
+    if (!isWin && has("secret-tool")) {
+      execFileSync("secret-tool", ["store", "--label", `BrosAI ${providerId}`, "service", "brosai", "provider", providerId], { input: apiKey, stdio: ["pipe", "ignore", "ignore"], timeout: 5000 });
+      return { ok: true, lookupCmd: `secret-tool lookup service brosai provider ${providerId}` };
+    }
+    if (process.platform === "darwin" && has("security", ["help"])) {
+      execFileSync("security", ["add-generic-password", "-U", "-s", `brosai-${providerId}`, "-a", "brosai", "-w", apiKey], { stdio: "ignore", timeout: 5000 });
+      return { ok: true, lookupCmd: `security find-generic-password -s brosai-${providerId} -a brosai -w` };
+    }
+    if (has("pass", ["--version"])) {
+      execFileSync("pass", ["insert", "-f", "-m", `brosai/${providerId}`], { input: apiKey + "\n", stdio: ["pipe", "ignore", "ignore"], timeout: 8000 });
+      return { ok: true, lookupCmd: `pass show brosai/${providerId} | head -1` };
+    }
+    return { ok: false, error: isWin
+      ? "no supported keychain CLI found on Windows — install 'pass' (GPG) or use: brosai auth <provider> --cmd \"<command that prints the key>\""
+      : "no keychain CLI found (install libsecret 'secret-tool', or use --cmd)" };
+  } catch (e) {
+    return { ok: false, error: `keychain store failed: ${e instanceof Error ? e.message : e}` };
+  }
+}
+
+async function authCmd(providerId: string | undefined, key: string | undefined, rest: string[] = []): Promise<void> {
+  // Flags may appear where the key would be: `brosai auth openrouter --keychain`.
+  if (key?.startsWith("--")) { rest = [key, ...rest]; key = undefined; }
   if (providerId === "github" && !key) { await githubAuthFlow(); return; }
   if (!providerId) {
-    console.log("Usage: brosai auth <provider> [api-key]");
+    console.log("Usage: brosai auth <provider> [api-key] [--keychain|--cmd <command>|--clear-keycmd]");
     console.log("Providers:", PROVIDERS.map((p) => p.id).join(", "));
     process.exit(2);
   }
   if (!getProvider(providerId)) { console.error(C.red(`Unknown provider: ${providerId}`)); process.exit(2); }
+
+  // --cmd "<shell command>": key comes from an external secret store at runtime.
+  const cmdIdx = rest.indexOf("--cmd");
+  if (cmdIdx >= 0) {
+    const lookupCmd = (rest[cmdIdx + 1] ?? "").trim();
+    if (!lookupCmd) { console.error(C.red("--cmd needs a command, e.g. --cmd \"secret-tool lookup service x\"")); process.exit(2); }
+    if (!execApiKeyCmd(lookupCmd)) { console.error(C.red("command produced no output — check it prints the key to stdout")); process.exit(2); }
+    const cfg = readConfig();
+    const merged = { ...(cfg.providers[providerId]?.settings ?? {}) };
+    delete merged.apiKey;
+    merged.apiKeyCmd = lookupCmd;
+    saveProviderSettings(providerId, merged, { setLastUsed: false });
+    console.log(C.green(`apiKeyCmd saved for ${providerId} (verified, plaintext key removed)`));
+    return;
+  }
+  if (rest.includes("--clear-keycmd")) {
+    const cfg = readConfig();
+    const merged = { ...(cfg.providers[providerId]?.settings ?? {}) };
+    delete merged.apiKeyCmd;
+    saveProviderSettings(providerId, merged, { setLastUsed: false });
+    console.log(C.green(`apiKeyCmd cleared for ${providerId}`));
+    return;
+  }
+
+  // --keychain: store the key in the OS keychain / pass, keep only a lookup cmd.
+  if (rest.includes("--keychain")) {
+    const apiKey = key ?? (await promptHidden(`API key for ${providerId}: `));
+    if (!apiKey?.trim()) { console.error(C.red("Empty key")); process.exit(2); }
+    const r = keychainStore(providerId, apiKey.trim());
+    if (!r.ok) { console.error(C.red(r.error ?? "keychain store failed")); process.exit(2); }
+    const cfg = readConfig();
+    const merged = { ...(cfg.providers[providerId]?.settings ?? {}) };
+    delete merged.apiKey;
+    merged.apiKeyCmd = r.lookupCmd!;
+    saveProviderSettings(providerId, merged, { setLastUsed: false });
+    console.log(C.green(`Key stored in OS keychain for ${providerId}; config keeps only the lookup command`));
+    return;
+  }
+
   const apiKey = key ?? (await promptHidden(`API key for ${providerId}: `));
   if (!apiKey?.trim()) { console.error(C.red("Empty key")); process.exit(2); }
   storeKey(providerId, apiKey.trim());
@@ -1098,7 +1167,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  if (argv[0] === "auth") { await authCmd(argv[1], argv[2]); return; }
+  if (argv[0] === "auth") { await authCmd(argv[1], argv[2], argv.slice(3)); return; }
   if (argv[0] === "providers") { providersCmd(); return; }
   if (argv[0] === "models" || argv[0] === "ollama") { await modelsCmd(argv.slice(1)); return; }
   if (argv[0] === "setup") { await setupCmd(); return; }
@@ -1396,6 +1465,7 @@ async function main(): Promise<void> {
         if (input.baseUrl != null) { const v = String(input.baseUrl).trim().replace(/\/+$/, "").slice(0, 300); if (v) merged.baseUrl = v; }
         if (input.model != null) { const v = String(input.model).trim().slice(0, 200); if (v) merged.model = v; }
         if (input.apiKey != null && String(input.apiKey).trim()) merged.apiKey = String(input.apiKey).trim().slice(0, 500);
+        if (input.apiKeyCmd != null) { const v = String(input.apiKeyCmd).trim().slice(0, 500); if (v && !/[\r\n]/.test(v)) merged.apiKeyCmd = v; }
         if (input.contextWindow != null) { const n = Number(input.contextWindow); if (Number.isFinite(n) && n > 0) merged.contextWindow = Math.floor(n); }
         try {
           saveProviderSettings(id, merged, { setLastUsed: false });

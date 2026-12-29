@@ -19,6 +19,9 @@ export function configPath(): string {
 
 export interface ProviderSettings {
   apiKey?: string;
+  /** Shell command that prints the API key to stdout — for OS keychain / secret-store
+   *  backends (secret-tool, security, op, bw, pass…). Takes precedence over apiKey. */
+  apiKeyCmd?: string;
   model?: string;
   baseUrl?: string;
   /** Display-name override, e.g. "Colibri" for a custom endpoint. */
