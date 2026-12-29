@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync, renameSync, unlinkSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { BinaryFileError, findGitBash, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readBodyCapped, readLineRange, runShell } from "./fast.ts";
 import { canUseReaderProxy, safeFetch } from "./netguard.ts";
@@ -521,9 +521,25 @@ export const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      const cmd = String(args.command);
+      // Repo-wide staging (`git add -A`, `git add .`, `git add --all`) is only
+      // safe at the repo root. From a subdirectory it still stages the WHOLE
+      // repo — including unrelated/untracked files — and from a non-repo dir
+      // inside a parent repo it can try to hash an enormous tree (this once
+      // pegged a VM for hours on `git add -A` inside ~/.brosai).
+      if (/\bgit\s+(?:-C\s+\S+\s+)?add\s+(?:-A|--all|\.)(?=\s|$)/.test(cmd)) {
+        const scoped = /\bgit\s+-C\s+(\S+)/.exec(cmd)?.[1];
+        const probeDir = scoped ? join(ctx.cwd, scoped) : ctx.cwd;
+        try {
+          const top = execFileSync("git", ["-C", probeDir, "rev-parse", "--show-toplevel"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+          const norm = (p: string) => resolve(p).replace(/[\\/]+$/, "").toLowerCase();
+          if (top && norm(top) !== norm(probeDir)) {
+            return { ok: false, output: `Blocked: \`git add -A\` here would stage the entire repo at ${top} (cwd is ${probeDir}). cd into the repo root, scope the paths (e.g. git add src/), or use git -C <repo> add -A if that is really intended.` };
+          }
+        } catch { /* not a repo / git missing — let the command fail naturally */ }
+      }
       if (ctx.approve && !(await ctx.approve(args.command))) return { ok: false, output: "Command denied by user" };
       const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
-      const cmd = String(args.command);
       let r = await runShell(cmd, ctx.cwd, timeout, ctx.signal);
       let viaBash = false;
       // cmd.exe cannot parse Unix syntax — if it failed on an unknown command and Git Bash

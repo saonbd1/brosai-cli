@@ -1,7 +1,8 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { brosDir } from "./config.ts";
 
 export interface Checkpoint {
@@ -77,7 +78,9 @@ function gitEnv(gitdir: string, cwd: string): NodeJS.ProcessEnv {
 
 function git(gitdir: string, cwd: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((res) => {
-    execFile("git", args, { env: gitEnv(gitdir, cwd), maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // Hard timeout: a checkpoint must never hang a turn. `git add -A` on a
+    // huge/unexpected work tree (e.g. ~ with .brosai inside) can run for hours.
+    execFile("git", args, { env: gitEnv(gitdir, cwd), maxBuffer: 16 * 1024 * 1024, timeout: 120_000, killSignal: "SIGKILL" }, (err, stdout, stderr) => {
       res({ code: err ? (typeof (err as any).code === "number" ? (err as any).code : 1) : 0, stdout: String(stdout), stderr: String(stderr) });
     });
   });
@@ -95,7 +98,11 @@ function ensureRepo(cwd: string): string | null {
     // Default excludes on top of the workspace's own .gitignore files
     const excludeDir = join(gitdir, "info");
     mkdirSync(excludeDir, { recursive: true });
-    const excludes = ["node_modules/", ".git/", "dist/", "build/", ".next/", "target/", "*.tmp-*"];
+    const excludes = ["node_modules/", ".git/", "dist/", "build/", ".next/", "target/", "*.tmp-*",
+      // Large binary/model artifacts — checkpointing these is never useful
+      // and can make `git add -A` take hours on ML workspaces.
+      "*.gguf", "*.bin", "*.safetensors", "*.pt", "*.pth", "*.ckpt", "*.onnx", "*.ggml",
+      "models/", "*.sqlite", "*.sqlite3", "*.db", "*.zip", "*.tar", "*.tar.gz", "*.7z"];
     const stateRel = relative(cwd, brosDir()).split(sep).join("/");
     if (stateRel && !stateRel.startsWith("..") && !isAbsolute(stateRel)) excludes.push(`${stateRel}/`);
     writeFileSync(join(excludeDir, "exclude"), excludes.join("\n") + "\n");
@@ -112,8 +119,20 @@ function execFileSyncSafe(cmd: string, args: string[]): number {
   }
 }
 
+/** Checkpointing is meaningless (and dangerous) when the "workspace" is BrosAI's
+ *  own state dir, the user's home dir, or a filesystem root — `git add -A` there
+ *  would try to hash tens of GB and block the turn for hours. */
+function checkpointable(cwd: string): boolean {
+  const stateDir = resolve(brosDir());
+  const wsDir = resolve(cwd);
+  if (wsDir === stateDir || wsDir.startsWith(stateDir + sep)) return false;
+  if (wsDir === resolve(homedir()) || wsDir === parse(wsDir).root) return false;
+  return true;
+}
+
 /** Snapshot the workspace before a turn. Returns commit hash or null if unavailable. */
 export async function createCheckpoint(cwd: string, label: string): Promise<Checkpoint | null> {
+  if (!checkpointable(cwd)) return null;
   const gitdir = ensureRepo(cwd);
   if (!gitdir) return null;
   const add = await git(gitdir, cwd, ["add", "-A"]);
@@ -140,6 +159,7 @@ const DIFF_MAX = 30_000;
 
 /** Diff of the worktree against the most recent checkpoint (all changes since last turn began). */
 export async function workspaceDiff(cwd: string): Promise<string | null> {
+  if (!checkpointable(cwd)) return null;
   const gitdir = ensureRepo(cwd);
   if (!gitdir) return null;
   const last = readMeta(cwd).commits.at(-1);
@@ -157,6 +177,7 @@ export async function workspaceDiff(cwd: string): Promise<string | null> {
  * Repeats `steps` times to undo multiple turns. Returns restored checkpoint or null.
  */
 export async function undoCheckpoint(cwd: string, steps = 1): Promise<Checkpoint | null> {
+  if (!checkpointable(cwd)) return null;
   const gitdir = ensureRepo(cwd);
   if (!gitdir) return null;
   const meta = readMeta(cwd);

@@ -3,6 +3,16 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.65] — 2026-12-29
+
+### Fixed
+
+- Checkpoints no longer run `git add -A` when the workspace is `~/.brosai`, the home dir, or a filesystem root — every turn could block for hours on huge state dirs
+- Checkpoint git operations now time out after 120s (SIGKILL) instead of hanging forever
+- Checkpoint excludes large model/binary artifacts (*.gguf, *.safetensors, *.pt, *.bin, *.onnx, models/, *.db, archives)
+- `run_command` refuses repo-wide `git add -A`/`git add .`/`git add --all` unless cwd is the repo root — prevents staging an entire parent repo from a subdirectory
+
+
 ## [v0.6.64] — 2026-12-27
 
 ### Added
