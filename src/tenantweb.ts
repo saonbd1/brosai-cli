@@ -310,6 +310,11 @@ export function startTenantServer(port: number): Server {
     try {
       const user = userFromSessionToken(cookieVal(req, "pb_session"));
 
+      // Public health check — no auth.
+      if (req.method === "GET" && path === "/api/ping") {
+        return json(res, 200, { ok: true, ...(user ? { user: user.username } : {}) });
+      }
+
       // Unauthenticated: page loads bounce to the public login, API gets 401.
       if (!user) {
         if (req.method === "GET" && !path.startsWith("/api/")) {
@@ -343,7 +348,6 @@ export function startTenantServer(port: number): Server {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         return res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION));
       }
-      if (req.method === "GET" && path === "/api/ping") return json(res, 200, { ok: true, user: user.username });
       if (req.method === "POST" && path === "/api/logout") {
         // pb_session is HttpOnly; clearing it logs out of the public app too.
         res.writeHead(200, {
