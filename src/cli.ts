@@ -493,6 +493,89 @@ function skillsCmd(args: string[]): void {
   console.log(C.dim(`\n${skills.length} skill(s). Global: ${globalSkillsDir()}  Project: ${projectSkillsDir(cwd)}`));
 }
 
+/* ---------------- backup / uninstall ---------------- */
+
+/** `brosai backup [out.tar.gz]` — archive ~/.brosai (+ ~/.brosai-tenants,
+ *  ~/.brosai-public when present) excluding checkpoint repos and logs. */
+async function backupCmd(args: string[]): Promise<void> {
+  const { homeDir } = await import("./config.ts");
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const run = promisify(execFile);
+  const home = homeDir();
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const out = args.find((a) => !a.startsWith("-")) ?? join(home, `brosai-backup-${stamp}.tar.gz`);
+  const members = [".brosai", ".brosai-tenants", ".brosai-public"].filter((m) => {
+    try { return statSync(join(home, m)).isDirectory(); } catch { return false; }
+  });
+  if (!members.length) { console.error(C.red("nothing to back up — no BrosAI data dirs found")); process.exit(1); }
+  // checkpoints can be tens of GB; logs are regenerable. Everything else
+  // (config, sessions, memory, skills, accounts, BYOK ciphertext) is kept.
+  const excludes = [".brosai/checkpoints", ".brosai/logs", ".brosai-public/logs"];
+  const tarArgs = ["--force-local", "-czf", out, "-C", home, ...excludes.flatMap((e) => ["--exclude", e]), ...members];
+  try {
+    await run("tar", tarArgs, { timeout: 300_000 });
+  } catch (e) {
+    console.error(C.red(`backup failed: ${e instanceof Error ? e.message : String(e)}`));
+    console.error(C.dim("tar is required (built into Windows 10+, macOS, and all Linux distros)"));
+    process.exit(1);
+  }
+  let size = 0;
+  try { size = statSync(out).size; } catch {}
+  console.log(C.green(`backup written: ${out} (${(size / 1048576).toFixed(1)} MB)`));
+  console.log(C.dim(`contains: ${members.join(", ")} (checkpoints and logs excluded)`));
+}
+
+/** `brosai uninstall [--purge]` — remove the binary + PATH entry. Keeps
+ *  ~/.brosai data unless --purge is passed (then asks for confirmation). */
+async function uninstallCmd(args: string[]): Promise<void> {
+  const purge = args.includes("--purge");
+  const exe = process.execPath;
+  const installDir = exe.replace(/[\\/][^\\/]+$/, "");
+  const isWin = process.platform === "win32";
+  console.log(C.bold("BrosAI uninstall"));
+  console.log(`  binary:   ${exe}`);
+  console.log(`  data:     ${brosDir()}${purge ? "  (WILL BE DELETED)" : "  (kept — use --purge to remove)"}`);
+  if (purge) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    const ans = await new Promise<string>((res) => rl.question(C.yellow("Type 'yes' to permanently delete all BrosAI data: "), res));
+    rl.close();
+    if (ans.trim().toLowerCase() !== "yes") { console.log("aborted — nothing deleted"); return; }
+  }
+
+  // Remove the install dir from the user PATH.
+  if (isWin) {
+    try {
+      const ps = `$p=[Environment]::GetEnvironmentVariable('Path','User'); $i='${installDir.replace(/'/g, "''")}'; $n=@(($p -split ';') | Where-Object {$_ -and ($_ -ne $i) -and ($_ -ne ($i + '\\'))}) -join ';'; [Environment]::SetEnvironmentVariable('Path',$n,'User')`;
+      execFileSync("powershell", ["-NoProfile", "-Command", ps], { stdio: "ignore" });
+      console.log(C.dim("removed install dir from user PATH"));
+    } catch { console.log(C.dim("could not update user PATH — remove it manually in System settings")); }
+    // The running exe can't be deleted on Windows — schedule removal after exit.
+    const cmd = `ping 127.0.0.1 -n 3 >nul & rmdir /s /q "${installDir}"`;
+    spawn("cmd.exe", ["/c", cmd], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    console.log(C.green(`uninstalled — ${installDir} will be removed in ~2s`));
+  } else {
+    try {
+      const { rmSync, existsSync } = await import("node:fs");
+      if (existsSync(exe)) rmSync(exe, { force: true });
+      console.log(C.green(`removed ${exe}`));
+      console.log(C.dim(`If ~/.local/bin is still on your PATH you may also remove the shell rc line the installer printed.`));
+    } catch (e) { console.error(C.red(`could not remove binary: ${e instanceof Error ? e.message : String(e)}`)); }
+  }
+
+  if (purge) {
+    const { rmSync, existsSync } = await import("node:fs");
+    const { homeDir } = await import("./config.ts");
+    const home = homeDir();
+    for (const d of [".brosai", ".brosai-tenants", ".brosai-public"]) {
+      const p = join(home, d);
+      if (existsSync(p)) { rmSync(p, { recursive: true, force: true }); console.log(C.dim(`deleted ${p}`)); }
+    }
+  }
+  console.log(C.green("done."));
+  process.exit(0);
+}
+
 async function telegramCmd(args: string[]): Promise<void> {
   const { opts, positional } = parseArgs(args);
   const sub = positional[0] ?? "start";
@@ -1285,6 +1368,8 @@ async function main(): Promise<void> {
   }
 
   if (argv[0] === "skills") { skillsCmd(argv.slice(1)); return; }
+  if (argv[0] === "backup") { await backupCmd(argv.slice(1)); return; }
+  if (argv[0] === "uninstall") { await uninstallCmd(argv.slice(1)); return; }
   const { opts, positional, command } = parseArgs(argv);
   if (command === "help") { usage(); return; }
   if (command === "version") { console.log(`brosai ${VERSION}`); return; }
