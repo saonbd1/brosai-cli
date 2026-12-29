@@ -10,7 +10,7 @@ Personal CLI coding agent. Give it a task in plain English — it reads, writes,
 - **Sessions** — auto-saved history; `--continue` / `--resume` / `brosai sessions`. Every turn also writes an extended JSONL run log to `~/.brosai/logs/` — prompt, status updates, every tool call + result (with ok/fail), approvals, token usage, and the final reply
 - **Safety** — workspace path sandbox, command approval prompts (`-y` to auto-approve), `0600` config files
 - **Telegram** — chat with the agent from your phone, approve commands with buttons, and let the agent message you when it finishes
-- **Web dashboard** — `brosai web` serves a localhost UI with live SSE streaming, tool cards, approvals, sessions, images, diff/undo, provider/mode/MCP controls, and a skills manager
+- **Web dashboard** — `brosai web` serves a localhost UI with live SSE streaming, tool cards, approvals, sessions, images, DOCX/PPTX text previews, diff/undo, provider/mode/MCP controls, and a skills manager
 - **Skills & rules** — drop `SKILL.md` files into `~/.brosai/skills/` or `.brosai/skills/`; they load on demand via the `load_skill` tool. Manage them via `brosai skills` or the dashboard
 - **Checkpoints** — git shadow-repo snapshots every turn; `undo`, `diff`, `/checkpoints`
 - **Plan mode** — read-only tools, outputs a plan before touching anything

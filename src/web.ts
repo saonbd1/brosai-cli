@@ -6,6 +6,7 @@ import { VERSION } from "./update.ts";
 import { loadSession } from "./session.ts";
 import type { Checkpoint } from "./checkpoint.ts";
 import { toolStats } from "./toolstats.ts";
+import { OfficePreviewError, officePreviewErrorHtml, renderOfficePreview } from "./office-preview.ts";
 import {
   adminAuthEnabled, validAdminToken, clearSessionCookie,
   handleGoogleStart, handleGoogleCallback, LOGIN_HTML,
@@ -276,13 +277,39 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
     try {
       if (req.method === "GET" && url.pathname === "/") {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-        res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION));
+        res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION).replace("__BROSAI_HOME__", "false"));
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/ping") return json(200, { ok: true });
       if (req.method === "POST" && url.pathname === "/api/logout") {
         res.writeHead(200, { "content-type": "application/json", "set-cookie": [clearSessionCookie(), `brosai_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`] });
         return res.end(JSON.stringify({ ok: true }));
+      }
+      if (req.method === "GET" && url.pathname === "/api/office-preview") {
+        const rel = url.searchParams.get("path") ?? "";
+        const cwd = ctl?.getState?.().cwd;
+        const root = cwd ? resolve(cwd) : "";
+        const abs = rel && root ? resolve(root, rel) : "";
+        if (!abs || !root || !insideWorkspace(abs, root) || !existsSync(abs) || !statSync(abs).isFile()) {
+          return json(404, { error: "not found" });
+        }
+        const filename = abs.split(/[\\/]/).pop() ?? "Office file";
+        const headers = {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "private, no-store",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+          "x-content-type-options": "nosniff",
+        };
+        try {
+          const stat = statSync(abs);
+          if (stat.size > 25 * 1024 * 1024) throw new OfficePreviewError("Office file is too large to preview.");
+          res.writeHead(200, headers);
+          return res.end(renderOfficePreview(filename, readFileSync(abs)));
+        } catch (error) {
+          const status = error instanceof OfficePreviewError ? 415 : 500;
+          res.writeHead(status, headers);
+          return res.end(officePreviewErrorHtml(filename, error instanceof Error ? error.message : "Could not preview Office file."));
+        }
       }
       if (req.method === "GET" && url.pathname === "/api/file") {
         const rel = url.searchParams.get("path") ?? "";

@@ -32,6 +32,7 @@ import { estimateTokens } from "./compact.ts";
 import { sanitizeUserId } from "./memory.ts";
 import { byokUrlError } from "./publicweb.ts";
 import type { AgentEvents } from "./agent.ts";
+import { OfficePreviewError, officePreviewErrorHtml, renderOfficePreview } from "./office-preview.ts";
 
 /* ---------------- tenant tool whitelist ---------------- */
 
@@ -144,11 +145,13 @@ function providerFor(t: Tenant): ResolvedProvider {
   const key = `${t.user.byok?.provider ?? ""}|${t.user.byok?.model ?? ""}|${t.cfg.providerId ?? ""}|${t.cfg.model ?? ""}|${t.cfg.baseUrl ?? ""}`;
   if (key === t.providerKey && t.provider) return t.provider;
   let p: ResolvedProvider;
-  if (t.user.byok) {
-    const key2 = decryptSecret(t.user.byok.apiKeyEnc);
-    const def = PROVIDERS.find((d) => d.id === t.user.byok!.provider);
-    const baseUrl = t.user.byok.baseUrl || t.cfg.baseUrl || def?.baseUrl;
-    const model = t.user.byok.model || t.cfg.model || def?.models[0];
+  const byok = t.user.byok;
+  const byokSelected = byok && (!t.cfg.providerId || t.cfg.providerId === byok.provider);
+  if (byokSelected) {
+    const key2 = decryptSecret(byok.apiKeyEnc);
+    const def = PROVIDERS.find((d) => d.id === byok.provider);
+    const baseUrl = byok.baseUrl || t.cfg.baseUrl || def?.baseUrl;
+    const model = byok.model || t.cfg.model || def?.models[0];
     if (!key2 || !def || !baseUrl || !model) throw new Error("your saved provider key is incomplete — reconfigure it in Connections");
     p = { def, apiKey: key2, model, baseUrl, fastModel: undefined, contextWindow: t.cfg.contextWindow };
   } else {
@@ -195,10 +198,12 @@ async function ensureTenant(user: UserAccount): Promise<Tenant> {
     t.state.loadedTools = saved.loadedTools?.length ? new Set(saved.loadedTools) : new Set();
     const files = listSessionFiles(dir);
     t.state.sessionFile = files[0]?.file;
-    if (saved.provider && !t.user.byok) {
+    if (saved.provider && !t.user.byok && !t.cfg.providerId) {
       try { t.cfg.providerId = saved.provider === t.cfg.providerId ? t.cfg.providerId : saved.provider; } catch {}
     }
-    if (saved.model && !t.cfg.model) t.cfg.model = saved.model;
+    if (saved.model && !t.cfg.model && (!t.cfg.providerId || t.cfg.providerId === saved.provider)) {
+      t.cfg.model = saved.model;
+    }
   }
   // Connect the tenant's HTTP MCP servers (lazy — first dashboard visit).
   connectTenantMcp(t).catch(() => {});
@@ -365,7 +370,7 @@ export function startTenantServer(port: number): Server {
       /* ---------- pages & static ---------- */
       if (req.method === "GET" && (path === "/" || path === "/index.html")) {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-        return res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION));
+        return res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION).replace("__BROSAI_HOME__", "true"));
       }
       if (req.method === "POST" && path === "/api/logout") {
         // Must repeat the exact Domain/Secure attrs the cookie was set with —
@@ -402,6 +407,29 @@ export function startTenantServer(port: number): Server {
         files.sort((a, b) => b.m - a.m);
         return json(res, 200, { files });
       }
+      if (req.method === "GET" && path === "/api/office-preview") {
+        const rel = url.searchParams.get("path") ?? "";
+        const abs = rel ? resolve(wsRoot, rel) : "";
+        if (!abs || !insideWorkspace(abs, wsRoot) || !existsSync(abs) || !statSync(abs).isFile()) {
+          return json(res, 404, { error: "not found" });
+        }
+        const filename = abs.split(/[\\/]/).pop() ?? "Office file";
+        const headers = {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "private, no-store",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+          "x-content-type-options": "nosniff",
+        };
+        try {
+          if (statSync(abs).size > 25 * 1024 * 1024) throw new OfficePreviewError("Office file is too large to preview.");
+          res.writeHead(200, headers);
+          return res.end(renderOfficePreview(filename, readFileSync(abs)));
+        } catch (error) {
+          const status = error instanceof OfficePreviewError ? 415 : 500;
+          res.writeHead(status, headers);
+          return res.end(officePreviewErrorHtml(filename, error instanceof Error ? error.message : "Could not preview Office file."));
+        }
+      }
       if (req.method === "GET" && (path === "/api/file" || path === "/api/filetext")) {
         const rel = url.searchParams.get("path") ?? "";
         const abs = rel ? resolve(wsRoot, rel) : "";
@@ -433,6 +461,7 @@ export function startTenantServer(port: number): Server {
         const histTok = estimateTokens(s.history);
         return json(res, 200, {
           mode: s.mode,
+          user: { name: user.username, email: user.email ?? null },
           provider: prov ? { id: prov.def.id, name: prov.def.name, model: prov.model } : null,
           providers: tenantProviders(t),
           mcp: tenantMcpCtl(t).list(),
@@ -451,15 +480,19 @@ export function startTenantServer(port: number): Server {
       }
       function tenantProviders(tn: Tenant): { id: string; name: string; model?: string; baseUrl?: string; active: boolean; configured: boolean; keyRequired: boolean }[] {
         const byok = tn.user.byok;
-        const activeId = byok?.provider ?? tn.cfg.providerId ?? instanceProviderSafe()?.def.id;
-        return PROVIDERS.filter((p) => !p.noKey).map((p) => ({
-          id: p.id, name: p.name,
-          model: (byok?.provider === p.id ? byok.model : undefined) ?? tn.cfg.model ?? p.models[0],
-          baseUrl: (byok?.provider === p.id ? byok.baseUrl : undefined) ?? tn.cfg.baseUrl ?? p.baseUrl,
-          active: p.id === activeId,
-          configured: byok?.provider === p.id || isProviderConfigured(p.id) || p.id === instanceProviderSafe()?.def.id,
-          keyRequired: true,
-        }));
+        const activeId = tn.cfg.providerId ?? byok?.provider ?? instanceProviderSafe()?.def.id;
+        return PROVIDERS.filter((p) => !p.noKey).map((p) => {
+          const selected = p.id === activeId;
+          const providerByok = selected && byok?.provider === p.id ? byok : undefined;
+          return {
+            id: p.id, name: p.name,
+            model: providerByok?.model ?? (selected ? tn.cfg.model : undefined) ?? p.models[0],
+            baseUrl: providerByok?.baseUrl ?? (selected ? tn.cfg.baseUrl : undefined) ?? p.baseUrl,
+            active: selected,
+            configured: byok?.provider === p.id || isProviderConfigured(p.id) || p.id === instanceProviderSafe()?.def.id,
+            keyRequired: true,
+          };
+        });
       }
       function instanceProviderSafe(): ResolvedProvider | null {
         try { return instanceProvider(); } catch { return null; }
@@ -508,7 +541,7 @@ export function startTenantServer(port: number): Server {
           s.steps = saved.steps ?? 0;
           s.todos = [];
           s.loadedTools = saved.loadedTools?.length ? new Set(saved.loadedTools) : new Set();
-          if (saved.provider && PROVIDERS.some((p) => p.id === saved.provider) && !user.byok) {
+          if (saved.provider && PROVIDERS.some((p) => p.id === saved.provider) && !user.byok && !t.cfg.providerId) {
             try { t.cfg.providerId = saved.provider; if (saved.model) t.cfg.model = saved.model; writeTenantConfig(t.dir, t.cfg); t.provider = null; t.providerKey = ""; } catch {}
           }
           const history = saved.history
@@ -609,11 +642,11 @@ export function startTenantServer(port: number): Server {
         if (!id || typeof id !== "string") return json(res, 400, { error: "id required" });
         const def = PROVIDERS.find((p) => p.id === id && !p.noKey);
         if (!def) return json(res, 200, { ok: false, error: `unknown provider "${id}"` });
-        // Switching provider clears the BYOK binding only when the user picks
-        // the instance default implicitly — BYOK stays unless they reconfigure.
-        if (user.byok && user.byok.provider !== id) {
-          // BYOK key wins for its own provider; choosing another provider falls
-          // back to instance/env credentials for that provider.
+        const currentId = t.cfg.providerId ?? user.byok?.provider ?? instanceProviderSafe()?.def.id;
+        if (currentId !== id) {
+          delete t.cfg.model;
+          delete t.cfg.baseUrl;
+          delete t.cfg.contextWindow;
         }
         t.cfg.providerId = id;
         writeTenantConfig(t.dir, t.cfg);
@@ -624,6 +657,15 @@ export function startTenantServer(port: number): Server {
         const body = await readBody(req);
         // Tenants may set model/baseUrl/contextWindow and store a BYOK key —
         // never arbitrary provider defs or apiKeyCmd.
+        const providerId = typeof body.id === "string" ? body.id.trim() : "";
+        const def = PROVIDERS.find((p) => p.id === providerId && !p.noKey);
+        if (!def) return json(res, 200, { ok: false, error: "provider required for settings" });
+        const currentId = t.cfg.providerId ?? user.byok?.provider ?? instanceProviderSafe()?.def.id;
+        if (currentId !== providerId) {
+          delete t.cfg.model;
+          delete t.cfg.baseUrl;
+          delete t.cfg.contextWindow;
+        }
         if (typeof body.model === "string" && body.model.trim()) t.cfg.model = body.model.trim().slice(0, 200);
         if (typeof body.baseUrl === "string" && body.baseUrl.trim()) {
           const urlErr = await byokUrlError(body.baseUrl.trim());
@@ -632,16 +674,18 @@ export function startTenantServer(port: number): Server {
         }
         if (typeof body.contextWindow === "number" && body.contextWindow > 0) t.cfg.contextWindow = Math.min(body.contextWindow, 2_000_000);
         const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-        const providerId = typeof body.id === "string" ? body.id.trim() : "";
         if (apiKey) {
           if (!BYOK_PROVIDER_IDS.has(providerId)) return json(res, 200, { ok: false, error: "provider required for key setup" });
           if (apiKey.length > 500) return json(res, 200, { ok: false, error: "api key too long" });
-          const def = PROVIDERS.find((p) => p.id === providerId)!;
-          if (!setByok(user, { provider: providerId, apiKeyEnc: encryptSecret(apiKey), model: t.cfg.model || undefined, baseUrl: t.cfg.baseUrl || def.baseUrl })) {
+          const byok = { provider: providerId, apiKeyEnc: encryptSecret(apiKey), model: t.cfg.model || undefined, baseUrl: t.cfg.baseUrl || def.baseUrl };
+          if (!setByok(user, byok)) {
             return json(res, 200, { ok: false, error: "failed to save key" });
           }
+          t.user.byok = byok;
           t.provider = null; t.providerKey = "";
         }
+        t.cfg.providerId = providerId;
+        t.provider = null; t.providerKey = "";
         writeTenantConfig(t.dir, t.cfg);
         return json(res, 200, { ok: true });
       }

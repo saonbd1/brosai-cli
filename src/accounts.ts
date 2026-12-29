@@ -199,7 +199,8 @@ export function checkQuota(user: UserAccount, limits?: { daily: number; hourly: 
 
 export function recordMessage(user: UserAccount): void {
   const s = load();
-  const u = s.users[user.username];
+  const key = findStoreKey(s, user);
+  const u = key ? s.users[key] : undefined;
   if (!u) return;
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
@@ -219,7 +220,8 @@ export function recordMessage(user: UserAccount): void {
 export function consumeQuota(user: UserAccount, limits?: { daily: number; hourly: number }): Quota | null {
   const { daily, hourly } = limits ?? quotaLimits();
   const s = load();
-  const u = s.users[user.username];
+  const key = findStoreKey(s, user);
+  const u = key ? s.users[key] : undefined;
   if (!u) return null;
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
@@ -237,7 +239,8 @@ export function consumeQuota(user: UserAccount, limits?: { daily: number; hourly
 /** Roll back one consumed message (e.g. the model call failed after reservation). */
 export function refundMessage(user: UserAccount): void {
   const s = load();
-  const u = s.users[user.username];
+  const key = findStoreKey(s, user);
+  const u = key ? s.users[key] : undefined;
   if (!u) return;
   if (u.msgsToday > 0) u.msgsToday--;
   if (u.msgsHour > 0) u.msgsHour--;

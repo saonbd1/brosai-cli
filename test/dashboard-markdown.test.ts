@@ -50,3 +50,14 @@ test("leaves pipe examples inside fenced code blocks untouched", () => {
   assert.match(rendered, /<pre class="code">\| Name \| Count \|<br>\| --- \| --- \|<\/pre>/);
   assert.doesNotMatch(rendered, /<table class="md-table">/);
 });
+
+test("previews local Office links in chat while keeping downloads available", () => {
+  const rendered = md("[Project notes](docs/project.docx)\n\n[Pitch deck](slides/pitch.pptx)");
+
+  assert.match(rendered, /class="chat-office"/);
+  assert.match(rendered, /\/api\/office-preview\?path=docs%2Fproject\.docx/);
+  assert.match(rendered, /\/api\/office-preview\?path=slides%2Fpitch\.pptx/);
+  assert.match(rendered, /\/api\/file\?path=docs%2Fproject\.docx&amp;download=1/);
+  assert.match(rendered, /Word/);
+  assert.match(rendered, /PowerPoint/);
+});
