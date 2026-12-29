@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags ma
 
 ### Added
 
+- Add apiKeyCmd: resolve provider keys from OS keychain/secret stores
+
+### Changed
+
+- docs: dedupe v0.6.65 changelog entry
+
+
+## [v0.6.66] — 2026-12-29
+
+### Added
+
 - `apiKeyCmd` provider setting: resolve API keys from an external command (OS keychain, `pass`, `op`, `bw`…) instead of storing plaintext in config.json — takes precedence over stored `apiKey`
 - `brosai auth <provider> --keychain`: store the key in the OS keychain (libsecret `secret-tool` on Linux, macOS Keychain `security`, or `pass`) and keep only a lookup command in config
 - `brosai auth <provider> --cmd "<command>"`: verify and save a custom key-lookup command; `--clear-keycmd` removes it
