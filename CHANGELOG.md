@@ -3,6 +3,24 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.69] — 2026-12-29
+
+### Added
+
+- **Per-user tenant dashboards** (`src/tenantweb.ts`): `brosai public` now also serves full agent dashboards on port+1, authenticated by the public `pb_session` cookie. Each user gets an isolated dir (`~/.brosai-tenants/<id>/`) with jailed workspace, own sessions/skills/config/memory, HTTP-only MCP (stdio rejected, SSRF-validated, `manual` activation default), and tenant quota (`BROS_TENANT_DAILY`/`BROS_TENANT_HOURLY`, defaults 100/30)
+- **`brosai backup [out.tar.gz]`**: archives `~/.brosai` (+ `.brosai-tenants`, `.brosai-public`) excluding checkpoints and logs
+- **`brosai uninstall [--purge]`**: removes binary + user PATH entry; keeps data unless `--purge` (typed confirmation)
+- **REPL ghost text**: dim `write your query…` placeholder after `brosai>` while input is empty
+- Session handoff tokens (`/auth/handoff`) for cross-subdomain login; `BROS_TENANT_URL` makes chat host an auth gateway with a redirect interstitial + manual-link fallback
+- `BROS_COOKIE_DOMAIN`/`BROS_COOKIE_SECURE` envs for parent-domain session cookies
+
+### Fixed
+
+- Session tokens versioned (`v2.`) — stale host-only cookies can't cause cross-subdomain redirect loops
+- Logout `Set-Cookie` now repeats Domain/Secure attrs so domain-scoped cookies actually clear
+- Markdown tables render even without trailing pipes; confusable Unicode (non-breaking hyphens, zero-width chars, smart quotes) normalized to ASCII in terminal replies
+- OAuth callback cookie now carries Domain/Secure attributes
+
 ## [v0.6.68] — 2026-12-29
 
 ### Added
