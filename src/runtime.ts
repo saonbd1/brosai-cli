@@ -11,6 +11,7 @@ import { saveSession } from "./session.ts";
 import { createCheckpoint } from "./checkpoint.ts";
 import { invalidateFileListCache } from "./tools/fast.ts";
 import { createRunLogger, teeEvents, logsDir } from "./runlog.ts";
+import { listMcpServers } from "./mcp.ts";
 import { join } from "node:path";
 import type { ChatMessage } from "./providers/index.ts";
 
@@ -31,7 +32,9 @@ export function visibleMcpDefs(session: SessionState): ToolDef[] {
   const counts = new Map<string, number>();
   for (const d of defs) if (d.mcpServer) counts.set(d.mcpServer, (counts.get(d.mcpServer) ?? 0) + 1);
   const activated = session.mcpActivated ?? new Set<string>();
-  return defs.filter((d) => !d.mcpServer || (counts.get(d.mcpServer) ?? 0) <= MCP_LAZY_MIN_TOOLS || activated.has(d.mcpServer));
+  // manual servers never auto-expose — even small ones — until the user approves activation
+  const manual = new Set(Object.entries(listMcpServers()).filter(([, c]) => c.manual && !c.disabled).map(([n]) => n));
+  return defs.filter((d) => !d.mcpServer || activated.has(d.mcpServer) || (!manual.has(d.mcpServer) && (counts.get(d.mcpServer) ?? 0) <= MCP_LAZY_MIN_TOOLS));
 }
 
 /** Provider to use for side work (compaction summaries, read-only sub-agents): the configured fastModel when set, else the main provider. */

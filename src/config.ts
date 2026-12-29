@@ -42,7 +42,7 @@ export interface BrosConfig {
   allowedCommands?: string[];
   telegram?: { botToken?: string; chatId?: number; username?: string };
   usage?: { input: number; output: number; costUsd: number; updatedAt: string };
-  mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; disabled?: boolean; trusted?: boolean }>;
+  mcpServers?: Record<string, { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>; disabled?: boolean; trusted?: boolean; manual?: boolean }>;
   updateCheck?: { lastCheck: string; latest?: string };
   security?: { mode?: string };
   /** Last workspace chosen in the dashboard; new sessions start here. */

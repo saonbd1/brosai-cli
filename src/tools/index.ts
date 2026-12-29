@@ -37,7 +37,7 @@ export interface ToolContext {
   subagent?: (prompt: string, readOnly: boolean) => Promise<string>;
   /** MCP server management with hot-reload. Present in act mode on hosts that support it. */
   mcp?: {
-    list(): { name: string; transport: string; disabled?: boolean; tools: number; activated: boolean }[];
+    list(): { name: string; transport: string; disabled?: boolean; tools: number; activated: boolean; manual?: boolean }[];
     add(name: string, cfg: { command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string> }): Promise<{ ok: boolean; error?: string; tools?: number }>;
     remove(name: string): Promise<{ ok: boolean; error?: string }>;
     /** Expose a lazy server's tool defs for the rest of the session. */
@@ -1108,7 +1108,7 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
       return {
         ok: true,
         output: list.length
-          ? list.map((s) => `${s.name} (${s.transport}, ${s.tools} tools${s.disabled ? ", disabled" : s.activated ? "" : ", not activated — use mcp_activate"})`).join("\n")
+          ? list.map((s) => `${s.name} (${s.transport}, ${s.tools} tools${s.disabled ? ", disabled" : s.manual && !s.activated ? ", manual — mcp_activate asks the user first" : s.activated ? "" : ", not activated — use mcp_activate"})`).join("\n")
           : "No MCP servers configured",
       };
     },
@@ -1170,7 +1170,7 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
   },
   {
     name: "mcp_activate",
-    description: "Load an MCP server's tools into the active toolset for the rest of this session. Servers with many tools stay hidden until activated (their schemas would cost tokens on every step). After activation its tools can be called directly as mcp__<server>__<tool>. Use mcp_list to see server names.",
+    description: "Load an MCP server's tools into the active toolset for the rest of this session. Servers with many tools stay hidden until activated (their schemas would cost tokens on every step). Servers flagged manual require the user's approval — mcp_activate will ask them first; only call it when the user intends to use that server. After activation its tools can be called directly as mcp__<server>__<tool>. Use mcp_list to see server names.",
     parameters: {
       type: "object",
       properties: { server: { type: "string", description: "MCP server name, exactly as shown by mcp_list" } },
@@ -1181,6 +1181,19 @@ export const MCP_MANAGE_TOOLS: ToolDef[] = [
       if (!ctx.mcp) return { ok: false, output: "MCP management is not available in this context" };
       const name = String(args.server ?? "").trim();
       if (!name) return { ok: false, output: "mcp_activate requires a server name" };
+      const entry = ctx.mcp.list().find((s) => s.name === name);
+      if (entry?.manual && !entry.activated) {
+        if (!ctx.ask) {
+          return { ok: false, output: `"${name}" is a manual MCP server — the user must approve activation. Ask them to confirm, or tell them to run mcp_activate "${name}" themselves.` };
+        }
+        const ans = await ctx.ask({
+          question: `Enable MCP server "${name}"? Its tools will be available to the agent for the rest of this session.`,
+          options: ["Enable", "Not now"],
+        });
+        if (!ans || !/^(enable|yes|y|ok|sure)/i.test(ans.trim())) {
+          return { ok: false, output: `user declined — "${name}" stays unloaded` };
+        }
+      }
       const r = ctx.mcp.activate(name);
       if (!r.ok) return { ok: false, output: r.error ?? "failed to activate" };
       const tools = r.tools ?? [];

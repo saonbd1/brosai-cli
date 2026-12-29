@@ -563,6 +563,7 @@ async function telegramCmd(args: string[]): Promise<void> {
       disabled: !!s.disabled,
       tools: (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length,
       activated: (session.mcpActivated?.has(name) ?? false) || (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length <= MCP_LAZY_MIN_TOOLS,
+      manual: !!s.manual,
     })),
     activate: (name) => {
       const defs = (session.mcpDefs ?? []).filter((d) => d.mcpServer === name);
@@ -1333,6 +1334,7 @@ async function main(): Promise<void> {
       disabled: !!s.disabled,
       tools: (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length,
       activated: (session.mcpActivated?.has(name) ?? false) || (session.mcpDefs ?? []).filter((d) => d.mcpServer === name).length <= MCP_LAZY_MIN_TOOLS,
+      manual: !!s.manual,
     })),
     activate: (name) => {
       const defs = (session.mcpDefs ?? []).filter((d) => d.mcpServer === name);
@@ -1440,6 +1442,7 @@ async function main(): Promise<void> {
             tools: defs.length,
             toolNames: defs.map((d) => d.name),
             activated: defs.length > 0 && ((session.mcpActivated?.has(name) ?? false) || defs.length <= MCP_LAZY_MIN_TOOLS),
+            manual: !!s.manual,
           };
         }),
         context: (() => {

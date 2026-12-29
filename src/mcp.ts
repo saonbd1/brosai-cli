@@ -21,6 +21,10 @@ export interface McpServerConfig {
    *  Stdio servers and localhost HTTP endpoints are trusted implicitly; remote
    *  servers need this flag or their tools always run sequentially. */
   trusted?: boolean;
+  /** Manual-activation server: tool schemas stay hidden until mcp_activate,
+   *  and activation asks the user for approval first. Use for servers with
+   *  side effects the user wants to invoke deliberately (e.g. browser control). */
+  manual?: boolean;
 }
 
 interface JsonRpcRequest {
