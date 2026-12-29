@@ -1180,7 +1180,6 @@ export const DASHBOARD_HTML = `<!doctype html>
         const hint=r.error==='binary file — use download'?'Binary file — download to view.':esc(r.error);
         body.innerHTML=\`<div class="files-empty">\${hint}</div>\${dl}\`;return;
       }
-      const ext=(f.p.split('.').pop()||'').toLowerCase();
       const isMd=ext==='md'||ext==='markdown';
       body.innerHTML=\`\${isMd?\`<div class="doc">\${md(r.content)}</div>\`:\`<pre>\${esc(r.content)}\${r.truncated?'\\n\\n… truncated':''}</pre>\`}\${dl}\`;
     }

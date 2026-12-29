@@ -61,3 +61,9 @@ test("previews local Office links in chat while keeping downloads available", ()
   assert.match(rendered, /Word/);
   assert.match(rendered, /PowerPoint/);
 });
+
+test("all embedded dashboard scripts parse", () => {
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+  assert.ok(scripts.length > 0, "dashboard includes an inline script");
+  for (const script of scripts) new Function(script[1]);
+});
