@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.70] — 2026-12-30
+
+### Added
+
+- feat: add Office previews to web dashboards
+
+
 ## [v0.6.69] — 2026-12-29
 
 ### Added
