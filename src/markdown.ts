@@ -1,5 +1,25 @@
 /** Lightweight markdown -> ANSI renderer for terminal output. Streams line-by-line. */
 
+/** Characters models emit that render as boxes/control pictures on terminals
+ *  without full Unicode font coverage (non-breaking hyphens, zero-width
+ *  spaces, smart quotes that some fonts lack glyphs for). Normalize to ASCII
+ *  lookalikes before display — never applied to file/tool data, only the
+ *  agent's streamed reply text. */
+const TERM_FIX: Record<string, string> = {
+  "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-",
+  "‘": "'", "’": "'", "‚": "'", "‛": "'",
+  "“": '"', "”": '"', "„": '"', "‟": '"',
+  "…": "...", " ": " ", " ": " ",
+  "­": "", "​": "", "‌": "", "‍": "", "⁠": "", "﻿": "",
+  "￼": "", "�": "",
+};
+const TERM_FIX_RE = new RegExp(`[${Object.keys(TERM_FIX).join("")}]`, "g");
+function normalizeTerm(s: string): string {
+  return s.includes("‐") || /[\u2010-\u2015\u2018-\u201D\u2026\u00A0\u00AD\u200B-\u200D\u2060\uFEFF\uFFFC\uFFFD]/.test(s)
+    ? s.replace(TERM_FIX_RE, (c) => TERM_FIX[c] ?? c)
+    : s;
+}
+
 const A = {
   reset: "\x1b[0m",
   bold: "\x1b[1m",
@@ -57,7 +77,7 @@ export class MarkdownRenderer {
 
   /** Feed a text delta; returns ANSI text safe to print now. */
   push(delta: string): string {
-    this.pending += delta;
+    this.pending += normalizeTerm(delta);
     return this.drain(false);
   }
 
