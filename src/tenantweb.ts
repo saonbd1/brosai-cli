@@ -327,7 +327,7 @@ export function startTenantServer(port: number): Server {
       if (req.method === "GET" && path === "/auth/handoff") {
         const hu = userFromHandoffToken(url.searchParams.get("t") ?? undefined);
         if (!hu) {
-          res.writeHead(302, { location: `${PUBLIC_URL}/?auth_error=handoff%20expired%20—%20sign%20in%20again`, "cache-control": "no-store" });
+          res.writeHead(302, { location: `${PUBLIC_URL}/?auth_error=${encodeURIComponent("handoff expired - sign in again")}`, "cache-control": "no-store" });
           return res.end();
         }
         res.writeHead(302, { location: "/", "cache-control": "no-store", "set-cookie": tenantSessionCookie(makeSessionToken(hu)) });
