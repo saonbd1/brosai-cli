@@ -274,6 +274,33 @@ export function makeSessionToken(user: UserAccount): string {
   return `v2.${user.id}.${exp}.${sig}`;
 }
 
+const HANDOFF_TTL_MS = 60 * 1000; // one minute — just long enough for the redirect
+
+/** Short-lived token for cross-host session handoff (chat → app subdomain).
+ *  Lets the tenant host set its own cookie instead of relying on a
+ *  Domain-scoped cookie surviving a cross-origin redirect chain — some
+ *  mobile browsers (Safari bounce-tracking mitigation) drop those. */
+export function makeHandoffToken(user: UserAccount): string {
+  const exp = Date.now() + HANDOFF_TTL_MS;
+  const sig = createHmac("sha256", sessionSecret()).update(`handoff.${user.id}.${exp}`).digest("hex");
+  return `h.${user.id}.${exp}.${sig}`;
+}
+
+export function userFromHandoffToken(token: string | undefined): UserAccount | null {
+  if (!token?.startsWith("h.")) return null;
+  const m = /^h\.(.*?)\.(\d+)\.([0-9a-f]{64})$/.exec(token);
+  if (!m) return null;
+  const [, id, expStr, sig] = m;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Date.now()) return null;
+  const expect = createHmac("sha256", sessionSecret()).update(`handoff.${id}.${expStr}`).digest("hex");
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expect, "utf8");
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  for (const u of Object.values(load().users)) if (u.id === id) return u;
+  return null;
+}
+
 /* ---------------- BYOK (encrypted at rest) ---------------- */
 
 function byokKey(): Buffer {

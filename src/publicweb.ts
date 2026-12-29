@@ -14,7 +14,7 @@ import { PRIVACY_HTML, TERMS_HTML } from "./legal.ts";
 import { WIDGET_JS } from "./widget.ts";
 import {
   createUser, verifyUser, deleteUser, deleteUserById, checkQuota, consumeQuota, refundMessage,
-  makeSessionToken, userFromSessionToken, validateUsername, validatePassword,
+  makeSessionToken, makeHandoffToken, userFromSessionToken, validateUsername, validatePassword,
   getOrCreateGoogleUser, setByok, clearByok, encryptSecret, decryptSecret,
   type UserAccount,
 } from "./accounts.ts";
@@ -287,7 +287,11 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
   if (info.email_verified !== "true" && info.email_verified !== "1") return fail("email not verified");
 
   const user = getOrCreateGoogleUser(info.sub, info.email ?? "");
-  oauthRedirect(res, TENANT_URL || "/", `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}${cookieAttrs()}`);
+  // With a tenant dashboard: hand the session off via a one-time token so the
+  // app host sets its own cookie — robust against mobile browsers that drop
+  // cookies set right before a cross-origin redirect (bounce tracking).
+  const dest = TENANT_URL ? `${TENANT_URL}/auth/handoff?t=${encodeURIComponent(makeHandoffToken(user))}` : "/";
+  oauthRedirect(res, dest, `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}${cookieAttrs()}`);
 }
 
 /** Providers a BYOK user may point at — hosted APIs only, no local/noKey defs. */

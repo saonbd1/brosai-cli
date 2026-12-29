@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { DASHBOARD_HTML } from "./dashboard.ts";
 import { VERSION } from "./update.ts";
 import {
-  userFromSessionToken, checkQuota, consumeQuota, refundMessage,
+  userFromSessionToken, userFromHandoffToken, makeSessionToken, checkQuota, consumeQuota, refundMessage,
   setByok, clearByok, encryptSecret, decryptSecret,
   type UserAccount,
 } from "./accounts.ts";
@@ -50,6 +50,13 @@ const TENANT_TOOLS = TOOLS.filter((d) => TENANT_TOOL_NAMES.has(d.name));
 const TENANT_ROOT = () => join(homedir(), ".brosai-tenants");
 const MAX_MSG_CHARS = 20_000;
 const PUBLIC_URL = (process.env.BROS_PUBLIC_URL?.trim() || "http://localhost:8421").replace(/\/$/, "");
+/** Cookie scope matching publicweb — BROS_COOKIE_DOMAIN / BROS_COOKIE_SECURE. */
+const COOKIE_DOMAIN = process.env.BROS_COOKIE_DOMAIN?.trim();
+const COOKIE_SECURE = process.env.BROS_COOKIE_SECURE === "1" || PUBLIC_URL.startsWith("https://");
+const tenantSessionCookie = (token: string) =>
+  `pb_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}` +
+  (COOKIE_DOMAIN ? `; Domain=${COOKIE_DOMAIN}` : "") +
+  (COOKIE_SECURE ? "; Secure" : "");
 /** Tenant agent quota — separate caps from the public chat widget.
  *  BROS_TENANT_DAILY (default 100), BROS_TENANT_HOURLY (default 30). */
 const tenantQuotaLimits = () => {
@@ -313,6 +320,18 @@ export function startTenantServer(port: number): Server {
       // Public health check — no auth.
       if (req.method === "GET" && path === "/api/ping") {
         return json(res, 200, { ok: true, ...(user ? { user: user.username } : {}) });
+      }
+
+      // Session handoff from the public host (OAuth/password login on
+      // chat.<domain> → app.<domain>). One-time 60s token, sets our own cookie.
+      if (req.method === "GET" && path === "/auth/handoff") {
+        const hu = userFromHandoffToken(url.searchParams.get("t") ?? undefined);
+        if (!hu) {
+          res.writeHead(302, { location: `${PUBLIC_URL}/?auth_error=handoff%20expired%20—%20sign%20in%20again`, "cache-control": "no-store" });
+          return res.end();
+        }
+        res.writeHead(302, { location: "/", "cache-control": "no-store", "set-cookie": tenantSessionCookie(makeSessionToken(hu)) });
+        return res.end();
       }
 
       // Unauthenticated: page loads bounce to the public login, API gets 401.
