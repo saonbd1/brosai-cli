@@ -933,6 +933,27 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
   if (opts.images?.length) { session.pendingImages = [...(session.pendingImages ?? []), ...opts.images]; opts.images = undefined; }
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: C.green("brosai> "), completer: makeCompleter(() => session.provider.def.id) });
   activeRepl = rl;
+  // Ghost-text placeholder: shows "write your query…" after the prompt while
+  // the line is empty, erased on the first keystroke. readline has no native
+  // placeholder API, so hook _writeToOutput: erase stale ghost, write, re-add.
+  const GHOST = "write your query…";
+  const ghostLen = [...GHOST].length;
+  let ghostShown = false;
+  const eraseGhost = () => {
+    if (!ghostShown) return;
+    process.stdout.write(`\x1b[${ghostLen}D\x1b[${ghostLen}X`);
+    ghostShown = false;
+  };
+  const baseWrite = (rl as any)._writeToOutput.bind(rl);
+  (rl as any)._writeToOutput = function (s: string) {
+    eraseGhost();
+    baseWrite(s);
+    if (!rl.closed && rl.line === "" && process.stdout.isTTY) {
+      process.stdout.write(C.dim(GHOST));
+      process.stdout.write(`\x1b[${ghostLen}D`);
+      ghostShown = true;
+    }
+  };
   const reprompt = () => { if (!rl.closed) rl.prompt(); };
   const statusLine = () => {
     const histTok = estimateTokens(session.history);
