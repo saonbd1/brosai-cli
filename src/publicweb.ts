@@ -205,6 +205,9 @@ function historyFor(user: UserAccount): ChatMessage[] {
 const GOOGLE_CLIENT_ID = process.env.BROS_GOOGLE_CLIENT_ID?.trim() ?? "";
 const GOOGLE_CLIENT_SECRET = process.env.BROS_GOOGLE_CLIENT_SECRET?.trim() ?? "";
 const PUBLIC_URL = (process.env.BROS_PUBLIC_URL?.trim() || "http://localhost:8421").replace(/\/$/, "");
+/** Where users land after signing in — the tenant dashboard host. Empty keeps
+ *  the classic chat UI. */
+const TENANT_URL = (process.env.BROS_TENANT_URL?.trim() || "").replace(/\/$/, "");
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_TOKENINFO_URL = "https://oauth2.googleapis.com/tokeninfo";
@@ -284,7 +287,7 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
   if (info.email_verified !== "true" && info.email_verified !== "1") return fail("email not verified");
 
   const user = getOrCreateGoogleUser(info.sub, info.email ?? "");
-  oauthRedirect(res, "/", `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}`);
+  oauthRedirect(res, TENANT_URL || "/", `${SESSION_COOKIE}=${encodeURIComponent(makeSessionToken(user))}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${30 * 24 * 3600}${cookieAttrs()}`);
 }
 
 /** Providers a BYOK user may point at — hosted APIs only, no local/noKey defs. */
@@ -390,8 +393,14 @@ export function startPublicServer(port: number): ReturnType<typeof createServer>
     const path = url.pathname;
     try {
       if (req.method === "GET" && (path === "/" || path === "/index.html" || path === "/login")) {
+        // With a tenant dashboard configured, signed-in users go straight to
+        // the app; /login still renders so they can switch accounts.
+        if (TENANT_URL && path !== "/login" && currentUser(req)) {
+          res.writeHead(302, { location: TENANT_URL, "cache-control": "no-store" });
+          return res.end();
+        }
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-        return res.end(PUBLIC_HTML);
+        return res.end(TENANT_URL ? PUBLIC_HTML.replaceAll("__APP_URL__", TENANT_URL) : PUBLIC_HTML);
       }
 
       if (req.method === "GET" && path === "/privacy") {

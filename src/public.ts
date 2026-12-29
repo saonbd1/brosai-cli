@@ -159,6 +159,7 @@ export const PUBLIC_HTML = `<!DOCTYPE html>
 
 <script>
 const $ = id => document.getElementById(id);
+const APP_URL = '__APP_URL__';
 let mode = 'login', busy = false, remaining = null, userAuth = 'password', loggedIn = false, pendingText = null, meData = null;
 
 async function api(path, opts) {
@@ -330,6 +331,7 @@ $('authBtn').onclick = async () => {
   if (!username || !password) { $('authErr').textContent = 'fill in both fields'; return; }
   const { status, data } = await api('/api/' + mode, { method: 'POST', body: JSON.stringify({ username, password }) });
   if (status !== 200) { $('authErr').textContent = data.error || 'failed'; return; }
+  if (APP_URL) { location.href = APP_URL; return; }
   await me();
   if (pendingText) { const t = pendingText; pendingText = null; send(t); }
 };
