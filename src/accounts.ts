@@ -268,8 +268,10 @@ const SESSION_TTL_MS = 30 * 24 * 3600 * 1000; // 30 days
 
 export function makeSessionToken(user: UserAccount): string {
   const exp = Date.now() + SESSION_TTL_MS;
-  const sig = createHmac("sha256", sessionSecret()).update(`${user.id}.${exp}`).digest("hex");
-  return `${user.id}.${exp}.${sig}`;
+  // v2 prefix: tokens issued before cookie-domain scoping are rejected so
+  // stale host-only cookies can't cause cross-subdomain redirect loops.
+  const sig = createHmac("sha256", sessionSecret()).update(`v2.${user.id}.${exp}`).digest("hex");
+  return `v2.${user.id}.${exp}.${sig}`;
 }
 
 /* ---------------- BYOK (encrypted at rest) ---------------- */
@@ -323,13 +325,13 @@ export function clearByok(user: UserAccount): boolean {
 }
 
 export function userFromSessionToken(token: string | undefined): UserAccount | null {
-  if (!token) return null;
-  const m = /^(.*?)\.(\d+)\.([0-9a-f]{64})$/.exec(token);
+  if (!token?.startsWith("v2.")) return null;
+  const m = /^v2\.(.*?)\.(\d+)\.([0-9a-f]{64})$/.exec(token);
   if (!m) return null;
   const [, id, expStr, sig] = m;
   const exp = Number(expStr);
   if (!Number.isFinite(exp) || exp < Date.now()) return null;
-  const expect = createHmac("sha256", sessionSecret()).update(`${id}.${expStr}`).digest("hex");
+  const expect = createHmac("sha256", sessionSecret()).update(`v2.${id}.${expStr}`).digest("hex");
   const a = Buffer.from(sig, "utf8");
   const b = Buffer.from(expect, "utf8");
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
