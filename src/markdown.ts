@@ -126,9 +126,10 @@ export class MarkdownRenderer {
     }
     if (this.inFence) return line; // code content verbatim
 
-    // Detect table rows
+    // Detect table rows: leading pipe required; trailing pipe optional
+    // (models often emit `| a | b` without the closing pipe).
     const trimmed = line.trim();
-    const isTableRow = trimmed.startsWith("|") && trimmed.endsWith("|");
+    const isTableRow = trimmed.startsWith("|");
     if (isTableRow) {
       this.tableBuffer.push(line);
       this.inTable = true;
@@ -147,8 +148,11 @@ export class MarkdownRenderer {
   private flushTable(): string {
     if (!this.tableBuffer.length) return "";
     const rows = this.tableBuffer.map((r) => {
-      // split on |, keep empty cells
-      return r.split("|").slice(1, -1).map((c) => c.trim());
+      // split on |, drop the empty edge cells from outer pipes (either may be missing)
+      const cells = r.split("|").map((c) => c.trim());
+      if (cells[0] === "") cells.shift();
+      if (cells[cells.length - 1] === "") cells.pop();
+      return cells;
     });
     const widths = [];
     for (let c = 0; c < rows[0].length; c++) {
