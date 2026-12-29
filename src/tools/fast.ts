@@ -238,6 +238,14 @@ export async function runShell(command: string, cwd: string, timeoutMs: number, 
       if (done) return; done = true;
       clearTimeout(timer); signal?.removeEventListener("abort", onAbort);
       child.stdout!.destroy(); child.stderr!.destroy(); // a leftover background process must not hold us hostage
+      // Sweep the process group: `cmd &`/`nohup` grandchildren survive 'exit'
+      // and would otherwise keep running (and holding CPU/FDs) after the tool
+      // call returned — run_command has no background-job feature, so anything
+      // left in the group is accidental.
+      if (!isWin && child.pid) {
+        const pgid = child.pid;
+        setTimeout(() => { try { process.kill(-pgid, "SIGKILL"); } catch {} }, 250).unref();
+      }
       resolve({ code, stdout: out.text(), stderr: err.text(), timedOut, cancelled });
     };
     const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeoutMs);

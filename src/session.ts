@@ -14,6 +14,8 @@ export interface SavedSession {
   usage?: { input: number; output: number };
   costUsd?: number | null;
   steps?: number;
+  /** Deferred tool groups the session activated via load_tools/PRELOAD. */
+  loadedTools?: string[];
 }
 
 export function sessionDir(): string {
@@ -92,6 +94,7 @@ export function saveSession(s: Omit<SavedSession, "version" | "createdAt" | "upd
     ...(s.usage ? { usage: s.usage } : {}),
     ...(s.costUsd !== undefined ? { costUsd: s.costUsd } : {}),
     ...(s.steps !== undefined ? { steps: s.steps } : {}),
+    ...(s.loadedTools?.length ? { loadedTools: s.loadedTools } : {}),
   };
   const p = sessionFile(file);
   const tmp = `${p}.tmp-${process.pid}`;

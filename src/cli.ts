@@ -596,7 +596,7 @@ async function telegramCmd(args: string[]): Promise<void> {
   const wantResume = opts.resume ?? (opts.continueSession ? "__latest__" : undefined);
   if (wantResume) {
     const saved = loadSession(wantResume === "__latest__" ? undefined : wantResume);
-    if (saved) { session.history = saved.history; session.sessionFile = opts.resume ?? listSessions()[0]?.file; console.log(C.dim(`resumed session (${saved.history.length} messages)`)); }
+    if (saved) { session.history = saved.history; session.sessionFile = opts.resume ?? listSessions()[0]?.file; session.loadedTools = saved.loadedTools?.length ? new Set(saved.loadedTools) : undefined; console.log(C.dim(`resumed session (${saved.history.length} messages)`)); }
   }
   if (opts.yes) console.error(C.red("WARNING: --yes in Telegram mode lets anyone with access to your Telegram account run shell commands here without approval."));
   const ac = new AbortController();
@@ -771,6 +771,7 @@ async function runTurn(session: Session, prompt: string, opts: CliOpts, extraIma
       usage: session.usage,
       costUsd: session.costUsd,
       steps: session.steps,
+      loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
     });
     return reply;
   }
@@ -862,6 +863,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     session.history = saved.history;
     session.sessionFile = file;
     session.todos = [];
+    session.loadedTools = saved.loadedTools?.length ? new Set(saved.loadedTools) : undefined;
     if (!saved.provider || saved.provider === session.provider.def.id) {
       try { session.provider = { ...session.provider, model: saved.model }; syncContextWindow(opts, session.provider); } catch {}
     }
@@ -1367,6 +1369,7 @@ async function main(): Promise<void> {
     if (saved) {
       session.history = saved.history;
       session.sessionFile = opts.resume ?? listSessions()[0]?.file;
+      session.loadedTools = saved.loadedTools?.length ? new Set(saved.loadedTools) : undefined;
       console.log(C.dim(`resumed session (${saved.history.length} messages, ${saved.provider}/${saved.model})`));
       try { provider = { ...provider, model: saved.model }; session.provider = provider; } catch {}
     } else {
@@ -1571,6 +1574,7 @@ async function main(): Promise<void> {
         if (!saved) return { ok: false, error: "session not found" };
         session.history = saved.history;
         session.sessionFile = file;
+        session.loadedTools = saved.loadedTools?.length ? new Set(saved.loadedTools) : undefined;
         session.usage = saved.usage ?? { input: 0, output: 0 };
         session.costUsd = saved.costUsd ?? null;
         session.steps = saved.steps ?? 0;
@@ -1595,6 +1599,7 @@ async function main(): Promise<void> {
             session.costUsd = null;
             session.steps = 0;
             session.mcpActivated = new Set();
+            session.loadedTools = undefined;
           }
           return { ok: true };
         } catch (e) {
@@ -1631,6 +1636,7 @@ async function main(): Promise<void> {
             usage: session.usage,
             costUsd: session.costUsd,
             steps: session.steps,
+            loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
           });
           return { ok: true, before, after: session.history.length };
         } catch (e) {

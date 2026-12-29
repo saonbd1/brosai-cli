@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readConfig, saveProviderSettings, type ProviderSettings } from "./config.ts";
+import { statSync } from "node:fs";
+import { join } from "node:path";
+import { brosDir, readConfig, saveProviderSettings, type ProviderSettings } from "./config.ts";
 
 export type ProviderApi = "openai-compat" | "anthropic";
 
@@ -52,8 +54,28 @@ export interface ResolvedProvider {
  * spawn a process each time. */
 const apiKeyCmdCache = new Map<string, { key?: string; ts: number }>();
 const APIKEY_CMD_TTL_MS = 60_000;
+const MAX_KEY_LEN = 4096;
+
+let warnedLooseConfig = false;
+/* apiKeyCmd runs a shell command stored in config.json — if that file is
+ * group/world-writable, anyone on the box could plant a command and get code
+ * execution as this user. Refuse in that case (stored key/env still work). */
+function apiKeyCmdAllowed(): boolean {
+  if (process.platform === "win32") return true;
+  try {
+    if (statSync(join(brosDir(), "config.json")).mode & 0o022) {
+      if (!warnedLooseConfig) {
+        warnedLooseConfig = true;
+        console.error("brosai: ignoring apiKeyCmd — config.json is group/world-writable; chmod 600 it to enable");
+      }
+      return false;
+    }
+  } catch { /* no config file yet — nothing to protect */ }
+  return true;
+}
 
 export function execApiKeyCmd(cmd: string): string | undefined {
+  if (!apiKeyCmdAllowed()) return undefined;
   const cached = apiKeyCmdCache.get(cmd);
   if (cached && Date.now() - cached.ts < APIKEY_CMD_TTL_MS) return cached.key;
   let key: string | undefined;
@@ -67,7 +89,7 @@ export function execApiKeyCmd(cmd: string): string | undefined {
       windowsHide: true,
     });
     const v = String(out).trim().split(/\r?\n/)[0]?.trim();
-    if (v) key = v;
+    if (v && v.length <= MAX_KEY_LEN) key = v;
   } catch { /* command missing/failed — treated as no key */ }
   apiKeyCmdCache.set(cmd, { key, ts: Date.now() });
   return key;
