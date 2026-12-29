@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.68] — 2026-12-29
+
+### Added
+
+- Add manual flag for MCP servers: user approval before activation
+
+
 ## [v0.6.67] — 2026-12-29
 
 ### Changed
