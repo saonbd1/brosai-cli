@@ -368,10 +368,11 @@ export function startTenantServer(port: number): Server {
         return res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION));
       }
       if (req.method === "POST" && path === "/api/logout") {
-        // pb_session is HttpOnly; clearing it logs out of the public app too.
+        // Must repeat the exact Domain/Secure attrs the cookie was set with —
+        // a host-only clear can't delete a Domain=.saonbd.bond cookie.
         res.writeHead(200, {
           "content-type": "application/json",
-          "set-cookie": "pb_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+          "set-cookie": `pb_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${COOKIE_DOMAIN ? `; Domain=${COOKIE_DOMAIN}` : ""}${COOKIE_SECURE ? "; Secure" : ""}`,
         });
         return res.end(JSON.stringify({ ok: true }));
       }
