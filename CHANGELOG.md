@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.73] — 2026-12-30
+
+### Changed
+
+- style: polish admin dashboard visuals — removed dead widget code, unified scrollbars, refined sidebar/palette/overlay/file-preview surfaces, mobile side/rail as slide-in drawers
+
+
 ## [v0.6.72] — 2026-12-30
 
 ### Added
