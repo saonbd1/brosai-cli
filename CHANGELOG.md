@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.74] — 2026-12-30
+
+### Added
+
+- feat: CLI chat improvements, 500-step default, per-model context windows
+
+
 ## [v0.6.73] — 2026-12-30
 
 ### Changed
