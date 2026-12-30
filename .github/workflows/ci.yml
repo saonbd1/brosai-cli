@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Syntax sweep + embedded assets
+        run: npm run syntax && node tools/embed-dashboard.mjs --check
+
+      - name: Tests
+        run: npm test
+
+  bun-smoke:
+    # The binary ships via `bun build --compile`; make sure the entrypoint
+    # still parses/runs under Bun, not just Node.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Bun parses the entrypoint
+        # `bun build` would run main() on import, so just parse-check the
+        # entrypoint and its import graph's syntax via bun's transpiler.
+        run: bun --version && bun build --no-bundle --target=bun src/cli.ts --outfile "$RUNNER_TEMP/brosai-parse-check.js"

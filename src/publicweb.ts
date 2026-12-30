@@ -299,7 +299,7 @@ async function handleGoogleCallback(req: IncomingMessage, res: ServerResponse, u
     "set-cookie": sessionCookieHeader,
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'",
   });
-  return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  res.end(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="0;url=${dest.replace(/"/g, "&quot;")}">
 <title>Signed in — BrosAI</title>
 <style>body{background:#080d1c;color:#eef2ff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}

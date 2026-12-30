@@ -10,9 +10,13 @@ const SRC = fileURLToPath(new URL("../src", import.meta.url));
 
 // stripTypeScriptTypes exists on Node >=22.13 but not in Bun's node:module
 // shim; Bun.Transpiler covers `bun test`. Pick whichever runtime we are on.
-const stripTypes = (typeof Bun !== "undefined"
-  ? (m: string) => new Bun.Transpiler({ loader: "ts" }).transformSync(m)
-  : (m: string) => (nodeModule as Record<string, (s: string) => string>).stripTypeScriptTypes(m));
+// Bun is only present under `bun test`; CI and local `npm test` use Node.
+const bunGlobal = globalThis as typeof globalThis & {
+  Bun?: { Transpiler: new (opts: { loader: "ts" }) => { transformSync: (m: string) => string } };
+};
+const stripTypes = (bunGlobal.Bun
+  ? (m: string) => new bunGlobal.Bun!.Transpiler({ loader: "ts" }).transformSync(m)
+  : (m: string) => (nodeModule as unknown as Record<string, (s: string) => string>).stripTypeScriptTypes(m));
 
 test("readConfig refuses a corrupt file, keeps a backup, and recordUsage never overwrites it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bros-cfg-"));
@@ -34,10 +38,11 @@ test("missing config is still an empty config", async () => {
 });
 
 test("every provider/model switch path re-syncs the context window", () => {
-  const src = readFileSync(`${SRC}/cli.ts`, "utf8");
-  // telegram, main, repl provider, repl model x2, web setProvider, web configure
+  // Call sites live in the split modules now: telegram (commands.ts), main
+  // (cli.ts), REPL provider/model (repl.ts), web setProvider/configure (web-bridge.ts).
+  const src = ["cli.ts", "commands.ts", "repl.ts", "web-bridge.ts"].map((f) => readFileSync(`${SRC}/${f}`, "utf8")).join("\n");
   assert.ok((src.match(/syncContextWindow\(opts,/g) ?? []).length >= 7);
-  const tg = src.slice(src.indexOf("async function telegramCmd"), src.indexOf("let activeRepl"));
+  const tg = readFileSync(`${SRC}/commands.ts`, "utf8");
   assert.match(tg, /syncContextWindow\(opts, provider\)/, "telegram mode must set the window before starting the bot");
 });
 

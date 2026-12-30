@@ -60,6 +60,18 @@ bun build src/cli.ts --compile --outfile brosai-linux                 # Linux/ma
 bun build src/cli.ts --compile --target=bun-windows-x64 --outfile brosai.exe   # Windows
 ```
 
+### Develop & verify
+
+```bash
+npm ci            # devDependencies only (typescript + @types/node)
+npm run verify    # typecheck + syntax sweep + embed check + tests
+```
+
+`npm run check` is the CI gate: `tsc --noEmit` (see `tsconfig.json`), a
+`node --check`-equivalent sweep of every `.ts` file, and the dashboard-embed
+freshness check. GitHub Actions (`.github/workflows/ci.yml`) runs the same
+gates on Node 22/24 plus a Bun parse check on every push and PR.
+
 ## Configure your API key
 
 Keys are stored in `~/.brosai/config.json` (Linux/macOS) or `%USERPROFILE%\.brosai\config.json` (Windows) — directory `0700`, file `0600`.

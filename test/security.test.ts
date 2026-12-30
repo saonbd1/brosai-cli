@@ -135,10 +135,10 @@ const check = (name: string, ok: boolean, extra = "") => {
 
   // live loopback + redirect servers: the tool must refuse to connect to either
   const internal = createServer((res2, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("INTERNAL-TOKEN"); });
-  await new Promise((r) => internal.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => internal.listen(0, "127.0.0.1", () => r()));
   const p = (internal.address() as any).port;
   const edge = createServer((_q, res) => { res.writeHead(302, { location: `http://127.0.0.1:${p}/secret` }); res.end(); });
-  await new Promise((r) => edge.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => edge.listen(0, "127.0.0.1", () => r()));
   const ePort = (edge.address() as any).port;
 
   const ctx: any = { cwd: process.cwd() };

@@ -45,7 +45,7 @@ const server1 = createServer((req, res) => {
     ]));
   });
 });
-await new Promise((r) => server1.listen(0, r));
+await new Promise<void>((r) => server1.listen(0, () => r()));
 {
   const evs = await collect(mockProvider((server1.address() as any).port));
   const texts = evs.filter((e: any) => e.type === "text").map((e: any) => e.delta).join("");
@@ -68,7 +68,7 @@ const server2 = createServer((req, res) => {
     res.end(sse([{ choices: [{ delta: { content: "partial" } }] }])); // no [DONE], no finish_reason
   });
 });
-await new Promise((r) => server2.listen(0, r));
+await new Promise<void>((r) => server2.listen(0, () => r()));
 {
   const evs = await collect(mockProvider((server2.address() as any).port));
   check("sse: truncated stream yields warning", evs.some((e: any) => e.type === "warning"));
@@ -88,7 +88,7 @@ const server3 = createServer((req, res) => {
     ]));
   });
 });
-await new Promise((r) => server3.listen(0, r));
+await new Promise<void>((r) => server3.listen(0, () => r()));
 {
   const p: ResolvedProvider = { ...mockProvider((server3.address() as any).port), def: { id: "anthropic", name: "mock", api: "anthropic", apiKeyEnv: [], models: [] } };
   const evs = await collect(p);
@@ -120,7 +120,7 @@ const server4 = createServer((req, res) => {
     res.end(sse([{ choices: [{ delta: { content: "ok" }, finish_reason: "stop" }] }, "[DONE]"]));
   });
 });
-await new Promise((r) => server4.listen(0, r));
+await new Promise<void>((r) => server4.listen(0, () => r()));
 {
   const evs = await collect(mockProvider((server4.address() as any).port));
   const texts = evs.filter((e: any) => e.type === "text").map((e: any) => e.delta).join("");

@@ -66,7 +66,7 @@ const server = createServer((req, res) => {
     }
   });
 });
-await new Promise((r) => server.listen(0, r));
+await new Promise<void>((r) => server.listen(0, () => r()));
 const port = (server.address() as any).port;
 
 const provider: any = {

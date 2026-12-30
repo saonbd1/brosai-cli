@@ -154,7 +154,7 @@ export class MarkdownRenderer {
       if (cells[cells.length - 1] === "") cells.pop();
       return cells;
     });
-    const widths = [];
+    const widths: number[] = [];
     for (let c = 0; c < rows[0].length; c++) {
       let max = 0;
       for (const r of rows) {

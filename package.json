@@ -1,7 +1,7 @@
 {
   "name": "brosai",
   "version": "0.2.0",
-  "description": "BrosAi \u2014 personal CLI coding agent",
+  "description": "BrosAi — personal CLI coding agent",
   "type": "module",
   "bin": {
     "brosai": "./src/cli.ts"
@@ -13,6 +13,13 @@
     "start": "node src/cli.ts",
     "dashboard": "node tools/embed-dashboard.mjs",
     "test": "node --test test/",
-    "check": "node --check src/cli.ts && node tools/embed-dashboard.mjs --check"
+    "typecheck": "tsc --noEmit",
+    "syntax": "node tools/check-syntax.mjs",
+    "check": "npm run typecheck && npm run syntax && node tools/embed-dashboard.mjs --check",
+    "verify": "npm run check && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }

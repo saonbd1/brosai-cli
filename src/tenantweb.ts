@@ -334,17 +334,17 @@ export function startTenantServer(port: number): Server {
         const hu = userFromHandoffToken(url.searchParams.get("t") ?? undefined);
         if (!hu) {
           res.writeHead(302, { location: `${PUBLIC_URL}/?auth_error=${encodeURIComponent("handoff expired - sign in again")}`, "cache-control": "no-store" });
-          return res.end();
+          res.end(); return;
         }
         res.writeHead(302, { location: "/", "cache-control": "no-store", "set-cookie": tenantSessionCookie(makeSessionToken(hu)) });
-        return res.end();
+        res.end(); return;
       }
 
       // Unauthenticated: page loads bounce to the public login, API gets 401.
       if (!user) {
         if (req.method === "GET" && !path.startsWith("/api/")) {
           res.writeHead(302, { location: `${PUBLIC_URL}/`, "cache-control": "no-store" });
-          return res.end();
+          res.end(); return;
         }
         return json(res, 401, { error: "login required" });
       }
@@ -371,7 +371,7 @@ export function startTenantServer(port: number): Server {
       /* ---------- pages & static ---------- */
       if (req.method === "GET" && (path === "/" || path === "/index.html")) {
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-        return res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION).replace("__BROSAI_HOME__", "true"));
+        res.end(DASHBOARD_HTML.replaceAll("__BROSAI_VERSION__", VERSION).replace("__BROSAI_HOME__", "true")); return;
       }
       if (req.method === "POST" && path === "/api/logout") {
         // Must repeat the exact Domain/Secure attrs the cookie was set with —
@@ -380,7 +380,7 @@ export function startTenantServer(port: number): Server {
           "content-type": "application/json",
           "set-cookie": `pb_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${COOKIE_DOMAIN ? `; Domain=${COOKIE_DOMAIN}` : ""}${COOKIE_SECURE ? "; Secure" : ""}`,
         });
-        return res.end(JSON.stringify({ ok: true }));
+        res.end(JSON.stringify({ ok: true })); return;
       }
 
       /* ---------- workspace file browsing (jailed to tenant ws) ---------- */
@@ -390,7 +390,7 @@ export function startTenantServer(port: number): Server {
         const files: { p: string; s: number; m: number; k: string }[] = [];
         const walk = (dir: string, depth: number) => {
           if (depth > 10 || files.length >= 5000) return;
-          let ents: ReturnType<typeof readdirSync>;
+          let ents: import("node:fs").Dirent[];
           try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
           for (const e of ents) {
             if (files.length >= 5000) return;
@@ -424,11 +424,11 @@ export function startTenantServer(port: number): Server {
         try {
           if (statSync(abs).size > 25 * 1024 * 1024) throw new OfficePreviewError("Office file is too large to preview.");
           res.writeHead(200, headers);
-          return res.end(renderOfficePreview(filename, readFileSync(abs)));
+          res.end(renderOfficePreview(filename, readFileSync(abs))); return;
         } catch (error) {
           const status = error instanceof OfficePreviewError ? 415 : 500;
           res.writeHead(status, headers);
-          return res.end(officePreviewErrorHtml(filename, error instanceof Error ? error.message : "Could not preview Office file."));
+          res.end(officePreviewErrorHtml(filename, error instanceof Error ? error.message : "Could not preview Office file.")); return;
         }
       }
       if (req.method === "GET" && (path === "/api/file" || path === "/api/filetext")) {
@@ -444,7 +444,7 @@ export function startTenantServer(port: number): Server {
           const headers: Record<string, string> = { "content-type": mime, "cache-control": "no-cache" };
           if (download) headers["content-disposition"] = `attachment; filename*=UTF-8''${encodeURIComponent(abs.split(/[\\/]/).pop() ?? "file")}`;
           res.writeHead(200, headers);
-          return createReadStream(abs).pipe(res);
+          createReadStream(abs).pipe(res); return;
         }
         const st = statSync(abs);
         if (st.size > 2_000_000) return json(res, 413, { error: "file too large to preview" });

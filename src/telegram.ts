@@ -297,11 +297,13 @@ export async function runTelegramBot(o: BotOptions): Promise<void> {
   if (!s?.chatId) throw new Error("Telegram is not set up. Run: brosai telegram setup");
   const chatId = s.chatId;
   const { session, log, signal } = o;
+  if (!session.provider) throw new Error("No provider configured");
+  const provider = session.provider;
 
   const me = await verifyToken(s.token);
   let offset = await skipBacklog(s.token); // never replay messages sent while the bot was offline
   log(`telegram: connected as @${me.username}, obeying chat ${chatId}`);
-  await sendText(s, chatId, `BrosAi online\n${session.provider.def.name}/${session.provider.model} · mode=${session.mode}\n${session.cwd}\n\nSend a task, or /help.`);
+  await sendText(s, chatId, `BrosAi online\n${provider.def.name}/${provider.model} · mode=${session.mode}\n${session.cwd}\n\nSend a task, or /help.`);
 
   let running: AbortController | null = null;
   const pending = new Map<string, (v: "y" | "a" | "n") => void>();
@@ -399,7 +401,7 @@ export async function runTelegramBot(o: BotOptions): Promise<void> {
         return;
       case "/status":
         return void (await reply(
-          `${session.provider.def.name}/${session.provider.model}\nmode=${session.mode} · ${running ? "busy" : "idle"}\ncwd=${session.cwd}\nsteps=${session.steps} · tokens=${session.usage.input}+${session.usage.output} · est ${formatCost(session.costUsd)}`,
+          `${provider.def.name}/${provider.model}\nmode=${session.mode} · ${running ? "busy" : "idle"}\ncwd=${session.cwd}\nsteps=${session.steps} · tokens=${session.usage.input}+${session.usage.output} · est ${formatCost(session.costUsd)}`,
         ));
       case "/mode":
         if (running) return void (await busy());

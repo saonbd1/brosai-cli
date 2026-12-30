@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import { createReadStream, existsSync, statSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { extname, join, relative, resolve, sep } from "node:path";
 import { DASHBOARD_HTML } from "./dashboard.ts";
@@ -351,7 +351,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const files: { p: string; s: number; m: number; k: string }[] = [];
         const walk = (dir: string, depth: number) => {
           if (depth > 10 || files.length >= 5000) return;
-          let ents: ReturnType<typeof readdirSync>;
+          let ents: import("node:fs").Dirent[];
           try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
           for (const e of ents) {
             if (files.length >= 5000) return;

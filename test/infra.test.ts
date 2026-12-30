@@ -108,7 +108,7 @@ const llm = createServer((req, res) => {
     ]));
   });
 });
-await new Promise((r) => llm.listen(0, r));
+await new Promise<void>((r) => llm.listen(0, () => r()));
 const llmPort = (llm.address() as any).port;
 const mkProv = (model: string): any => ({
   apiKey: "t", baseUrl: `http://localhost:${llmPort}/v1`, model,
@@ -116,7 +116,7 @@ const mkProv = (model: string): any => ({
 });
 
 const { compactHistory, estimateTokens } = await import("../src/compact.ts");
-const history = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `msg ${i} `.repeat(20) }));
+const history: { role: "user" | "assistant"; content: string }[] = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `msg ${i} `.repeat(20) }));
 
 modelsSeen.length = 0;
 const r1 = await compactHistory(mkProv("fast-ok"), history, 1_000_000, true, mkProv("main-ok"));
@@ -143,7 +143,7 @@ const web = createServer((req, res) => {
   res.writeHead(200, { "content-type": "text/plain" });
   res.end("hello world page");
 });
-await new Promise((r) => web.listen(0, r));
+await new Promise<void>((r) => web.listen(0, () => r()));
 const webPort = (web.address() as any).port;
 const { TOOLS } = await import("../src/tools/index.ts");
 const webFetch = TOOLS.find((t) => t.name === "web_fetch")!;
@@ -207,7 +207,7 @@ const logSrv = createServer((req, res) => {
     }
   });
 });
-await new Promise((r) => logSrv.listen(0, r));
+await new Promise<void>((r) => logSrv.listen(0, () => r()));
 const logPort = (logSrv.address() as any).port;
 const logProv: any = {
   apiKey: "t", baseUrl: `http://localhost:${logPort}/v1`, model: "log-test",
