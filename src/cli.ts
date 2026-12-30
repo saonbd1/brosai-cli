@@ -23,6 +23,7 @@ import type { ChatMessage } from "./providers/index.ts";
 import { runRuntimeTurn, sideProvider, PLAN_PROMPT, MCP_LAZY_MIN_TOOLS, type SessionState } from "./runtime.ts";
 import { telegramToolDefs, runTelegramBot, pairChat, saveTelegramConfig, clearTelegramConfig, telegramSettings, verifyToken, sendText } from "./telegram.ts";
 import { listSkills, getSkill, saveSkill, removeSkill, readSkillFile, projectSkillsDir, globalSkillsDir } from "./skills.ts";
+import { panel, kvCard } from "./tui.ts";
 
 const PLAIN = !process.stdout.isTTY || Boolean(process.env.NO_COLOR);
 const C = PLAIN
@@ -315,7 +316,15 @@ async function pickFromList(title: string, items: string[], allowCustom = true):
 }
 
 async function setupCmd(): Promise<void> {
-  console.log(C.bold("\nBrosAi setup — connect a model provider\n"));
+  console.log(C.dim("→ Starting setup wizard…\n"));
+  console.log(panel([
+    "Let's configure your BrosAi installation.",
+    "Press Ctrl+C at any time to exit.",
+  ], { title: "BrosAi Setup Wizard", color: "magenta", style: "single" }));
+  console.log("");
+  console.log(C.dim("We'll walk you through:"));
+  console.log(C.dim("  1. Model & Provider — choose your AI provider and model"));
+  console.log(C.dim("  2. Connection test — verify the provider answers\n"));
   const list = PROVIDERS.filter((p) => p.id !== "custom");
   list.forEach((p, i) => console.log(`  ${i + 1}) ${p.name}${p.noKey ? " (no key needed)" : ""}`));
   console.log(`  ${list.length + 1}) Custom OpenAI-compatible endpoint`);
@@ -971,6 +980,12 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     }
   };
   const reprompt = () => { if (!rl.closed) rl.prompt(); };
+  const frameInput = () => {
+    if (process.stdout.isTTY && !rl.closed) {
+      eraseGhost();
+      process.stdout.write("\x1b[2m─".repeat(Math.min(40, (process.stdout.columns || 80) - 2)) + "\x1b[0m\n");
+    }
+  };
   const statusLine = () => {
     const histTok = estimateTokens(session.history);
     const ctx = opts.contextWindow > 0
@@ -991,9 +1006,13 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     console.log(C.green(`resumed ${file} — ${saved.history.length} messages`));
   };
   if (process.stdout.isTTY) {
-    console.log(C.bold(`brosai ${VERSION}`) + C.dim(` · ${session.provider.def.name}/${session.provider.model} · ${opts.mode} · ${opts.cwd}`));
+    console.log(kvCard(`brosai ${VERSION}`, [
+      ["provider", `${session.provider.def.name} / ${session.provider.model}`],
+      ["mode", opts.mode],
+      ["workspace", opts.cwd],
+      ["context", `${Math.round((estimateTokens(session.history) / 1000) * 10) / 10}k / ${(opts.contextWindow / 1000).toFixed(0)}k`],
+    ], { color: "cyan" }));
     console.log(C.dim("/help for commands · /exit to quit"));
-    console.log(statusLine());
   }
 
   type Picker = { title: string; options: string[]; allowCustom?: boolean; onPick: (sel: string) => void | Promise<void> };
@@ -1221,16 +1240,18 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     if (input === "/status" || input === "/state") {
       const life = lifetimeUsage();
       const cps = listCheckpoints(opts.cwd).length;
-      console.log(C.bold(" session status"));
-      console.log(`  provider : ${session.provider.def.name} (${session.provider.def.id})`);
-      console.log(`  model    : ${session.provider.model}`);
-      console.log(`  mode     : ${opts.mode}`);
-      console.log(`  cwd      : ${opts.cwd}`);
-      console.log(`  session  : ${session.sessionFile ?? "(new)"}  history=${session.history.length} msgs`);
-      console.log(`  steps    : ${session.steps}   tokens: ${session.usage.input} in / ${session.usage.output} out   est ${formatCost(session.costUsd)}`);
-      if (life) console.log(`  lifetime : ${life.input} in / ${life.output} out   est ${formatCost(life.costUsd)}`);
-      console.log(`  todos    : ${session.todos.length} (${session.todos.filter((t) => t.status === "completed").length} done)`);
-      console.log(`  checkpoints: ${cps}`);
+      const rows: [string, string][] = [
+        ["provider", `${session.provider.def.name} (${session.provider.def.id})`],
+        ["model", session.provider.model],
+        ["mode", opts.mode],
+        ["cwd", opts.cwd],
+        ["session", `${session.sessionFile ?? "(new)"} · ${session.history.length} msgs`],
+        ["steps", `${session.steps} · ${session.usage.input} in / ${session.usage.output} out · est ${formatCost(session.costUsd)}`],
+      ];
+      if (life) rows.push(["lifetime", `${life.input} in / ${life.output} out · est ${formatCost(life.costUsd)}`]);
+      rows.push(["todos", `${session.todos.length} (${session.todos.filter((t) => t.status === "completed").length} done)`]);
+      rows.push(["checkpoints", String(cps)]);
+      console.log(kvCard("session status", rows, { color: "cyan" }));
       reprompt(); continue;
     }
     if (input === "/sessions") {
@@ -1314,6 +1335,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       busy = false;
       rl.removeListener("SIGINT", onInterrupt);
     }
+    frameInput();
     reprompt();
   }
   rl.close();
