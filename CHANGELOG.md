@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.72] — 2026-12-30
+
+### Added
+
+- feat: design_audit tool — zero-dependency CDP visual auditor
+
+
 ## [v0.6.71] — 2026-12-30
 
 ### Fixed
