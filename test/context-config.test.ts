@@ -41,10 +41,18 @@ test("every provider/model switch path re-syncs the context window", () => {
   assert.match(tg, /syncContextWindow\(opts, provider\)/, "telegram mode must set the window before starting the bot");
 });
 
-test("guessContextWindow maps Claude to a 200k window", () => {
-  const src = readFileSync(`${SRC}/cli.ts`, "utf8");
-  const m = /function guessContextWindow[\s\S]*?\n}\n/.exec(src)![0];
-  const js = stripTypes(m);
+test("guessContextWindow maps models to their documented windows", () => {
+  const src = readFileSync(`${SRC}/modelctx.ts`, "utf8");
+  const m = /export function guessContextWindow[\s\S]*?\n}\n/.exec(src)![0];
+  const js = stripTypes(m.replace(/^export /, ""));
   const g = new Function(`${js}; return guessContextWindow;`)();
   assert.equal(g("anthropic", "claude-sonnet-4-5"), 200000);
+  assert.equal(g("openai", "gpt-5"), 400000);
+  assert.equal(g("openai", "gpt-4.1"), 1_000_000);
+  assert.equal(g("openai", "gpt-4o"), 128000);
+  assert.equal(g("deepseek", "deepseek-chat"), 128000);
+  assert.equal(g("ollama", "qwen3:8b"), 262144);
+  assert.equal(g("groq", "llama-3.3-70b-versatile"), 131072);
+  assert.equal(g("cerebras", "gpt-oss-120b"), 131072);
+  assert.equal(g("ollama", "totally-unknown-model"), 128000);
 });

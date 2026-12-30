@@ -32,6 +32,7 @@ import { estimateTokens } from "./compact.ts";
 import { sanitizeUserId } from "./memory.ts";
 import { byokUrlError } from "./publicweb.ts";
 import type { AgentEvents } from "./agent.ts";
+import { guessContextWindow } from "./modelctx.ts";
 import { OfficePreviewError, officePreviewErrorHtml, renderOfficePreview } from "./office-preview.ts";
 
 /* ---------------- tenant tool whitelist ---------------- */
@@ -471,7 +472,7 @@ export function startTenantServer(port: number): Server {
           quota: { remainingToday: q.remainingToday, remainingHour: q.remainingHour },
           context: {
             tokens: histTok, systemTokens: 0, historyTokens: histTok,
-            window: prov?.contextWindow ?? 32768, messages: s.history.length,
+            window: prov?.contextWindow ?? (prov ? guessContextWindow(prov.def.id, prov.model) : 128_000), messages: s.history.length,
           },
         });
       }
@@ -563,7 +564,7 @@ export function startTenantServer(port: number): Server {
         try {
           const { compactHistory } = await import("./compact.ts");
           const prov = providerFor(t);
-          const res2 = await compactHistory(prov, s.history, prov.contextWindow ?? 32768, true, prov);
+          const res2 = await compactHistory(prov, s.history, prov.contextWindow ?? guessContextWindow(prov.def.id, prov.model), true, prov);
           s.history = res2.messages;
           s.sessionFile = saveSession({
             file: s.sessionFile, provider: prov.def.id, model: prov.model, cwd: t.ws,

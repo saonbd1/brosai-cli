@@ -18,7 +18,7 @@ import { MarkdownRenderer } from "./markdown.ts";
 import { saveSession, loadSession, listSessions, deleteSession as deleteSessionFile } from "./session.ts";
 import { undoCheckpoint, listCheckpoints, workspaceDiff } from "./checkpoint.ts";
 import { isAllowlisted, isReadOnlyCommand, addAllowedCommand, removeAllowedCommand, allowedCommands } from "./allow.ts";
-import { cachedContextWindow, warmContextWindow } from "./modelctx.ts";
+import { cachedContextWindow, guessContextWindow, warmContextWindow } from "./modelctx.ts";
 import type { ChatMessage } from "./providers/index.ts";
 import { runRuntimeTurn, sideProvider, PLAN_PROMPT, MCP_LAZY_MIN_TOOLS, type SessionState } from "./runtime.ts";
 import { telegramToolDefs, runTelegramBot, pairChat, saveTelegramConfig, clearTelegramConfig, telegramSettings, verifyToken, sendText } from "./telegram.ts";
@@ -57,7 +57,8 @@ interface CliOpts {
 }
 
 function parseArgs(argv: string[]): { opts: CliOpts; positional: string[]; command?: string } {
-  const opts: CliOpts = { cwd: process.cwd(), yes: false, json: false, maxSteps: 100, noCheckpoint: false, mode: "act", contextWindow: Number(process.env.BROSAI_CONTEXT_WINDOW) || 32768, raw: false };
+  // 0 = unset: syncContextWindow picks the per-model default (or a server probe).
+  const opts: CliOpts = { cwd: process.cwd(), yes: false, json: false, maxSteps: 500, noCheckpoint: false, mode: "act", contextWindow: Number(process.env.BROSAI_CONTEXT_WINDOW) || 0, raw: false };
   const positional: string[] = [];
   let command: string | undefined;
   for (let i = 0; i < argv.length; i++) {
@@ -71,7 +72,7 @@ function parseArgs(argv: string[]): { opts: CliOpts; positional: string[]; comma
       case "--cwd": opts.cwd = resolve(next()); break;
       case "--yes": case "-y": opts.yes = true; break;
       case "--json": opts.json = true; break;
-      case "--max-steps": opts.maxSteps = Number(next()) || 100; break;
+      case "--max-steps": opts.maxSteps = Number(next()) || 500; break;
       case "--continue": case "-c": opts.continueSession = true; break;
       case "--resume": opts.resume = next(); break;
       case "--no-checkpoint": opts.noCheckpoint = true; break;
@@ -132,13 +133,13 @@ ${C.bold("Flags:")}
   -y, --yes             Auto-approve all commands
                         (read-only commands and allowlisted patterns never prompt)
   --json                Emit JSON events (for scripting)
-  --max-steps <n>       Max agent steps (default 100)
+  --max-steps <n>       Max agent steps (default 500)
   -c, --continue         Resume the most recent session
   --resume <file>        Resume a specific session file
   --no-checkpoint        Disable git shadow-repo checkpoints
   --plan                 Plan mode: read-only tools, outputs a plan only
   --mode <act|plan>      Agent mode (default: act)
-  --context-window <n>   Context window in tokens for auto-compaction (default 32768)
+  --context-window <n>   Context window in tokens for auto-compaction (default: per-model)
   -i, --image <path>     Attach an image (png/jpg/gif/webp/bmp, <=8MB); repeatable
   brosai sessions        List saved sessions
   brosai checkpoints     List checkpoints for this workspace
@@ -166,7 +167,8 @@ ${C.bold("Flags:")}
 ${C.bold("Providers:")} ${PROVIDERS.map((p) => p.id).join(", ")}
 ${C.bold("Env vars:")} BROSAI_PROVIDER, BROSAI_MODEL, BROSAI_API_KEY, BROS_DIR, BROS_CONFIG_PATH, BROS_WEB_TOKEN, BROS_NO_BROWSER
 
-${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /allow  /memory  /sessions  /resume  /files  /export  /cost  /diff  /undo  /checkpoints  /clear  /help  /exit
+${C.bold("REPL commands:")} /status  /provider(s)  /model  /mode  /cd  /allow  /memory  /sessions  /resume  /files  /image  /export  /cost  /diff  /undo  /checkpoints  /context  /compact  /doctor  /clear  /help  /exit
+${C.dim("Ctrl+C interrupts the current turn (press again to exit). Tab completes slash commands, provider/model/mode args, /cd and /image paths.")}
 
 ${C.dim("Security defaults protect you — approvals, workspace sandbox, log redaction. You can loosen them (trusted mode, allow patterns, -y) if you understand the risks; that's your call, not a bug.")}`);
 }
@@ -788,12 +790,16 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
       q.push(Date.now());
       toolStart.set(name, q);
       let short = args;
-      try { const p = JSON.parse(args); short = p.command ?? p.path ?? p.pattern ?? JSON.stringify(p).slice(0, 80); } catch {}
+      try {
+        const p = JSON.parse(args);
+        short = p.command ?? p.path ?? p.file ?? p.pattern ?? p.url ?? p.query ?? JSON.stringify(p).slice(0, 80);
+      } catch {}
       console.log(`\n${C.dim("+")} ${C.cyan(name)} ${C.dim(String(short).slice(0, 120))}`);
     },
     onToolEnd: (name: string, result: any) => {
       const q = toolStart.get(name);
       const t0 = q?.length ? q.shift() : undefined;
+      if (q?.length === 0) toolStart.delete(name);
       const ms = t0 ? Date.now() - t0 : 0;
       const first = (result.output ?? "").split("\n").map((l: string) => l.trim()).find(Boolean) ?? "";
       const snippet = first ? ` · ${first.slice(0, 90)}` : "";
@@ -803,18 +809,6 @@ function makeEvents(session: Session, jsonMode: boolean, raw = false) {
     onStatus: (s: string) => process.stdout.write(C.dim(`\n· ${s} ·\n`)),
     flush: () => { if (!raw) process.stdout.write(md.flush()); },
   };
-}
-
-/** Compaction threshold input. Conservative defaults per model family; override with --context-window / BROSAI_CONTEXT_WINDOW. */
-function guessContextWindow(providerId: string, model: string): number {
-  const m = model.toLowerCase();
-  if (/claude/.test(m) || providerId === "anthropic") return 200_000;
-  if (/gpt-oss/.test(m)) return 131_072;
-  if (/gpt-4o|gpt-4\.1|gpt-5|\bo[134]\b|gemini/.test(m)) return 128_000;
-  if (/qwen/.test(m)) return 65_536;
-  if (/deepseek/.test(m)) return 64_000;
-  if (/nemotron|gemma/.test(m)) return 262_144;
-  return 32_768;
 }
 
 const GREETING_RE = /^\s*(hi+|hello+|hey+|yo|hiya|howdy|sup|greetings?|good\s+(morning|afternoon|evening|day))[!.,\s]*$/i;
@@ -877,9 +871,9 @@ async function runTurn(session: Session, prompt: string, opts: CliOpts, extraIma
   return reply;
 }
 
-const SLASH_COMMANDS = ["/provider", "/providers", "/model", "/mode", "/image", "/clear", "/cost", "/diff", "/undo", "/checkpoints", "/allow", "/memory", "/sessions", "/status", "/context", "/compact", "/doctor", "/help", "/exit"];
+const SLASH_COMMANDS = ["/cd", "/provider", "/providers", "/model", "/mode", "/image", "/clear", "/cost", "/diff", "/undo", "/checkpoints", "/allow", "/memory", "/sessions", "/resume", "/export", "/status", "/state", "/context", "/ctx", "/compact", "/doctor", "/help", "/exit", "/quit"];
 
-function makeCompleter(getProviderId: () => string) {
+function makeCompleter(getProviderId: () => string, getCwd: () => string) {
   return (line: string): [string[], string] => {
     if (!line.startsWith("/")) return [[], line];
     const parts = line.split(" ");
@@ -888,11 +882,29 @@ function makeCompleter(getProviderId: () => string) {
     let candidates: string[] = [];
     if (parts.length === 1 || (parts.length === 2 && line.endsWith(" "))) {
       candidates = SLASH_COMMANDS;
-    } else {
-      if (head === "/provider" || head === "/providers") candidates = PROVIDERS.map((p) => p.id);
-      else if (head === "/model") candidates = getProvider(getProviderId())?.models ?? [];
-      else if (head === "/mode") candidates = ["act", "plan"];
-      else if (head === "/undo") candidates = ["1", "2", "3"];
+    } else if (head === "/provider" || head === "/providers") {
+      candidates = PROVIDERS.map((p) => p.id);
+    } else if (head === "/model") {
+      candidates = getProvider(getProviderId())?.models ?? [];
+    } else if (head === "/mode") {
+      candidates = ["act", "plan"];
+    } else if (head === "/undo") {
+      candidates = ["1", "2", "3"];
+    } else if (head === "/cd" || head === "/resume") {
+      try {
+        const dir = head === "/cd" ? getCwd() : brosDir();
+        candidates = readdirSync(dir, { withFileTypes: true })
+          .filter((e) => e.isDirectory() || (head === "/resume" && e.isFile() && e.name.endsWith(".json")))
+          .map((e) => e.name + (e.isDirectory() ? "/" : ""));
+      } catch {}
+    } else if (head === "/image") {
+      try {
+        candidates = readdirSync(getCwd(), { withFileTypes: true })
+          .filter((e) => e.isFile() && /\.(png|jpe?g|gif|webp|bmp)$/i.test(e.name))
+          .map((e) => e.name);
+      } catch {}
+    } else if (head === "/allow") {
+      candidates = parts.length === 2 ? ["add", "rm"] : [];
     }
     const hits = candidates.filter((c) => c.startsWith(argPrefix));
     const completions = hits.map((h) => (parts.length > 1 ? parts.slice(0, -1).concat(h).join(" ") : h));
@@ -931,7 +943,7 @@ function listMediaFiles(cwd: string): { p: string; s: number; m: number }[] {
 async function repl(session: Session, opts: CliOpts): Promise<void> {
   // One-shot -i/--image flags become pending attachments for the first prompt.
   if (opts.images?.length) { session.pendingImages = [...(session.pendingImages ?? []), ...opts.images]; opts.images = undefined; }
-  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: C.green("brosai> "), completer: makeCompleter(() => session.provider.def.id) });
+  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: C.green("brosai> "), completer: makeCompleter(() => session.provider.def.id, () => opts.cwd) });
   activeRepl = rl;
   // Ghost-text placeholder: shows "write your query…" after the prompt while
   // the line is empty, erased on the first keystroke. readline has no native
@@ -939,6 +951,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
   const GHOST = "write your query…";
   const ghostLen = [...GHOST].length;
   let ghostShown = false;
+  let busy = false; // true while a turn is running — keeps the ghost off the screen
   const eraseGhost = () => {
     if (!ghostShown) return;
     process.stdout.write(`\x1b[${ghostLen}D\x1b[${ghostLen}X`);
@@ -948,7 +961,10 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
   (rl as any)._writeToOutput = function (s: string) {
     eraseGhost();
     baseWrite(s);
-    if (!rl.closed && rl.line === "" && process.stdout.isTTY) {
+    // Show the ghost only when the user is idle at an empty line. readline
+    // re-renders the line (e.g. after Ctrl+C resets it) without us asking,
+    // so keying off rl.line alone would resurrect the ghost mid-edit.
+    if (!rl.closed && rl.line === "" && process.stdout.isTTY && !busy) {
       process.stdout.write(C.dim(GHOST));
       process.stdout.write(`\x1b[${ghostLen}D`);
       ghostShown = true;
@@ -960,7 +976,7 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     const ctx = opts.contextWindow > 0
       ? `ctx ~${(histTok / 1000).toFixed(1)}k/${(opts.contextWindow / 1000).toFixed(0)}k (${Math.min(999, Math.round((histTok / opts.contextWindow) * 100))}%)`
       : "ctx —";
-    return C.dim(`· ${session.provider.model} · ${opts.mode} · ${ctx} · ${formatCost(session.costUsd)} · ${session.steps} steps`);
+    return C.dim(`· ${session.provider.model} · ${opts.mode} · ${ctx} · ${formatCost(session.costUsd)} · ${session.steps} steps · ${session.pendingImages?.length ? session.pendingImages.length + " image(s) pending · " : ""}${opts.cwd}`);
   };
   const resumeSession = async (file: string) => {
     const saved = loadSession(file);
@@ -1064,6 +1080,8 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     picker = { title: "provider", options: PROVIDERS.map((p) => p.id), allowCustom: false, onPick: async (id) => { await selectProvider(id); console.log(statusLine()); } };
   };
 
+  // Ctrl+C while idle: readline resets the line itself and re-emits the
+  // prompt via _writeToOutput (ghost logic above re-adds the placeholder).
   reprompt();
   for await (const line of rl) {
     const input = line.trim();
@@ -1084,11 +1102,24 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       reprompt(); continue;
     }
     if (input === "/exit" || input === "/quit") break;
+    if (input === "/cd" || input.startsWith("/cd ")) {
+      const target = input.split(/\s+/).slice(1).join(" ").trim();
+      if (!target) { console.log(C.dim(`cwd: ${opts.cwd}`)); reprompt(); continue; }
+      const abs = resolve(opts.cwd, target);
+      try {
+        if (!statSync(abs).isDirectory()) throw new Error("not a directory");
+        opts.cwd = abs; session.cwd = abs;
+        try { const c = readConfig(); c.workspace = abs; writeConfig(c); } catch {}
+        console.log(C.green(`cwd -> ${abs}`));
+      } catch { console.log(C.red(`no such directory: ${target}`)); }
+      reprompt(); continue;
+    }
     if (input === "/clear") { session.history = []; session.mcpActivated = new Set(); console.log(C.dim("history cleared")); reprompt(); continue; }
     if (input === "/cost") {
       const life = lifetimeUsage();
-      console.log(`session: steps=${session.steps} tokens in=${session.usage.input} out=${session.usage.output} est=${formatCost(session.costUsd)}`);
-      if (life) console.log(`lifetime: tokens in=${life.input} out=${life.output} est=${formatCost(life.costUsd)}`);
+      console.log(C.bold(" cost"));
+      console.log(`  session : ${session.steps} steps · ${session.usage.input} in / ${session.usage.output} out · est ${formatCost(session.costUsd)}`);
+      if (life) console.log(`  lifetime: ${life.input} in / ${life.output} out · est ${formatCost(life.costUsd)}`);
       reprompt(); continue;
     }
     if (input === "/provider" || input === "/providers" || input.startsWith("/provider ") || input.startsWith("/providers ")) {
@@ -1122,6 +1153,9 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     if (input === "/resume") {
       const list = listSessions();
       if (!list.length) { console.log(C.dim("no saved sessions")); reprompt(); continue; }
+      console.log(C.bold("\nSaved sessions:"));
+      list.slice(0, 10).forEach((s, i) => console.log(`  ${i + 1}) ${s.file}  ${s.updatedAt.slice(0, 19)}  ${s.provider}/${s.model}  (${s.turns} turns)`));
+      if (list.length > 10) console.log(C.dim(`  … and ${list.length - 10} more`));
       picker = { title: "resume session", options: list.slice(0, 30).map((s) => s.file), allowCustom: true, onPick: resumeSession };
       reprompt(); continue;
     }
@@ -1201,8 +1235,10 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
     }
     if (input === "/sessions") {
       const list = listSessions();
-      if (!list.length) console.log(C.dim("no saved sessions"));
+      if (!list.length) { console.log(C.dim("no saved sessions")); reprompt(); continue; }
+      console.log(C.bold(`\nSaved sessions (${list.length}):`));
       for (const s of list.slice(0, 10)) console.log(`  ${s.file}  ${s.updatedAt.slice(0, 19)}  ${s.provider}/${s.model}  ${s.cwd}`);
+      if (list.length > 10) console.log(C.dim(`  … and ${list.length - 10} more — /resume to pick one`));
       reprompt(); continue;
     }
     if (input === "/mode" || input.startsWith("/mode ")) {
@@ -1226,7 +1262,9 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       reprompt(); continue;
     }
     if (input === "/memory") {
-      console.log("\n" + memorySummary(resolveUserId()) + "\n" + C.dim("Edit or delete these .md files directly, or ask the agent to remember/forget something.") + "\n");
+      console.log(C.bold("\n memory"));
+      console.log(memorySummary(resolveUserId()));
+      console.log(C.dim("Edit or delete these .md files directly, or ask the agent to remember/forget something.\n"));
       reprompt(); continue;
     }
     if (input === "/diff") {
@@ -1258,13 +1296,23 @@ async function repl(session: Session, opts: CliOpts): Promise<void> {
       }
       reprompt(); continue;
     }
+    // A fresh AbortController per turn: Node's readline swallows Ctrl+C
+    // (it emits SIGINT on the interface, not process), so listen there and
+    // abort only the current turn — the REPL stays alive and usable.
+    const turn = new AbortController();
+    const onInterrupt = () => turn.abort();
+    rl.on("SIGINT", onInterrupt);
+    busy = true;
     try {
       const imgs = session.pendingImages?.splice(0) ?? [];
-      await runTurn(session, input, opts, imgs);
-      console.log("");
-      console.log(statusLine());
+      await runTurn(session, input, opts, imgs, { signal: turn.signal });
+      if (turn.signal.aborted) console.log(C.dim("  (interrupted)"));
+      else { console.log(""); console.log(statusLine()); }
     } catch (e) {
       console.log("\n" + C.red(`error: ${e instanceof Error ? e.message : String(e)}`));
+    } finally {
+      busy = false;
+      rl.removeListener("SIGINT", onInterrupt);
     }
     reprompt();
   }

@@ -4,6 +4,7 @@ import { runTool, toolSpecs, TOOLS, type ToolContext, type ToolDef, type ToolRes
 import { recordStep, stepEstimate } from "./perf.ts";
 import { recordToolCall } from "./toolstats.ts";
 import type { ResolvedProvider } from "./secrets.ts";
+import { guessContextWindow } from "./modelctx.ts";
 
 export interface AgentEvents {
   onText?: (delta: string) => void;
@@ -62,7 +63,7 @@ function parallelSafe(tc: { name: string; arguments: string }, defs: ToolDef[]):
 export async function runAgent(prompt: string, opts: AgentOptions): Promise<AgentResult> {
   const resolveDefs = () => (typeof opts.toolDefs === "function" ? opts.toolDefs() : opts.toolDefs ?? TOOLS);
   const ctx: ToolContext = { cwd: opts.cwd, ...opts.ctx, signal: opts.signal };
-  const maxSteps = opts.maxSteps ?? 100;
+  const maxSteps = opts.maxSteps ?? 500;
 
   const messages: ChatMessage[] = [
     { role: "system", content: opts.systemPrompt ?? "" },
@@ -96,9 +97,9 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     // Pruning rewrites old tool outputs, which breaks the prompt-cache prefix —
     // so batch it: only once we're past ~60% of the window, then stub every
     // eligible output in one pass. Below the threshold history stays byte-stable.
-    const ctxWindow = opts.contextWindow ?? 32768;
+    const ctxWindow = opts.contextWindow ?? opts.provider.contextWindow ?? guessContextWindow(opts.provider.def.id, opts.provider.model);
     if (estimateTokens(messages) > ctxWindow * 0.6) pruneOldToolOutputs(messages);
-    // Mid-turn compaction: one turn can grow history far past the window (100 steps
+    // Mid-turn compaction: one turn can grow history far past the window (500 steps
     // × tool outputs), and turn-start compaction alone can't catch that. Check before
     // every model call; compactHistory early-returns cheaply when under budget.
     if (opts.contextWindow && steps > 1 && !compactedThisTurn) {

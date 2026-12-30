@@ -125,6 +125,36 @@ export async function detectContextWindow(baseUrl: string, model: string, apiKey
   return undefined;
 }
 
+/**
+ * Model-name heuristic: the *documented* context window for a model family,
+ * used when neither a manual pin nor a server probe has answered. Keyed on the
+ * model id itself (provider-agnostic, since many providers re-host the same
+ * models), with a provider fallback for bare ids. Deliberately generous —
+ * compaction still triggers at 80%, so overshooting is safe; undershooting
+ * (the old 32k default) compacted sessions needlessly.
+ */
+export function guessContextWindow(providerId: string, model: string): number {
+  const m = model.toLowerCase();
+  if (/claude/.test(m) || providerId === "anthropic") return 200_000;
+  if (/gpt-5/.test(m)) return 400_000;
+  if (/gpt-4\.1/.test(m)) return 1_000_000;
+  if (/gpt-4o/.test(m)) return 128_000;
+  if (/\bo[134](?:-|$)/.test(m)) return 200_000;
+  if (/gemini/.test(m)) return 1_000_000;
+  if (/deepseek/.test(m)) return 128_000;
+  if (/qwen3/.test(m)) return 262_144;
+  if (/qwen/.test(m)) return 131_072;
+  if (/gpt-oss/.test(m)) return 131_072;
+  if (/llama-?3\.3/.test(m)) return 131_072;
+  if (/llama-?4/.test(m)) return 1_000_000;
+  if (/llama/.test(m)) return 128_000;
+  if (/gemma/.test(m)) return 131_072;
+  if (/mistral|mixtral/.test(m)) return 32_768;
+  if (/nemotron/.test(m)) return 262_144;
+  if (/kimi/.test(m)) return 262_144;
+  return 128_000;
+}
+
 const inFlight = new Set<string>();
 
 /** Fire-and-forget detection; populates the cache for subsequent syncContextWindow calls. */

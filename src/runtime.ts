@@ -4,6 +4,7 @@ import { loadMemoryPrompt, resolveUserId } from "./memory.ts";
 import { TOOLS, MCP_MANAGE_TOOLS, type TodoItem, type ToolDef, type ToolContext } from "./tools/index.ts";
 import { readConfig } from "./config.ts";
 import { getProvider, type ResolvedProvider } from "./secrets.ts";
+import { guessContextWindow } from "./modelctx.ts";
 import { recordUsage } from "./config.ts";
 import { estimateCost } from "./pricing.ts";
 import { compactHistory } from "./compact.ts";
@@ -88,7 +89,7 @@ export interface TurnOptions {
 export async function runRuntimeTurn(session: SessionState, prompt: string, opts: TurnOptions): Promise<string> {
   if (!session.provider) throw new Error("No provider configured");
   const provider = session.provider;
-  const contextWindow = opts.contextWindow ?? 32768;
+  const contextWindow = opts.contextWindow ?? provider.contextWindow ?? guessContextWindow(provider.def.id, provider.model);
   // Files may have changed outside the agent (editor, git, other tools) since the last turn.
   invalidateFileListCache();
 
@@ -220,7 +221,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     history: session.history.slice(0, -1),
     systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd, { includeGlobal: session.includeGlobalContext !== false }) + memoryPrompt + dateLine,
     toolDefs: allDefs,
-    maxSteps: opts.maxSteps ?? 100,
+    maxSteps: opts.maxSteps ?? 500,
     contextWindow,
     compactProvider: side,
     signal: opts.signal,
