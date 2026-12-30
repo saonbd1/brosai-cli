@@ -201,6 +201,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     [/\bsub-?agents?\b|\bspawn\b|\bdelegate\b|\bparallel agents?\b/i, "agents"],
     [/\bconnect\b[^.\n]{0,40}\b(?:account|service|github|app|integration|oauth)/i, "services"],
     [/\.(?:patch|diff)\b/i, "services"],
+    [/\b(?:design|visual|layout|responsive|ui|page|site)\b[^.\n]{0,40}\b(?:audit|review|check|overflow|qa|broken)\b|\b(?:audit|review|check)\b[^.\n]{0,25}\b(?:design|visual|layout|responsive|ui)\b|\b(?:horizontal overflow|broken images?|overlapping elements?|clipped text)\b|\bdesign_audit\b/i, "design"],
   ];
   for (const [re, g] of PRELOAD) if (re.test(prompt)) (session.loadedTools ??= new Set<string>()).add(g);
 

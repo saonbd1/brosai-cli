@@ -815,6 +815,41 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "design_audit",
+    group: "design",
+    description: "Render local HTML/CSS in headless Chromium at desktop (1440x900) and mobile (390x844) viewports to detect horizontal overflow, overlapping elements, broken images, clipped text, and JS errors. Uses the system Chrome/Chromium/Edge (set CHROME_BIN to override).",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: { type: "string", description: "Directory containing the built/static site (default: workspace root)" },
+        entry: { type: "string", description: "Entry HTML filename (default: 'index.html')" },
+        url: { type: "string", description: "Optional existing localhost URL to audit instead of serving dir" },
+        saveScreenshots: { type: "boolean", description: "Save desktop/mobile PNG screenshots into the workspace (default: false)" },
+      },
+      additionalProperties: false,
+    },
+    async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
+      // Dynamic import: the CDP auditor is only parsed/loaded when the model actually calls it.
+      const { runDesignAudit } = await import("./design-audit.ts");
+      // Relative paths resolve against the session workspace, not the CLI's process.cwd().
+      const dir = args.dir ? safePath(ctx, String(args.dir)) : ctx.cwd;
+      const url = args.url ? String(args.url) : undefined;
+      if (url && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url)) {
+        return { ok: false, output: `design_audit url must be a localhost URL (got: ${url})` };
+      }
+      const report = await runDesignAudit({ dir, entry: args.entry, url, saveScreenshots: Boolean(args.saveScreenshots) });
+      // Screenshots are written to the workspace; surface workspace-relative paths so the model can embed them.
+      if (report.screenshots) {
+        const rel: Record<string, string> = {};
+        for (const [k, v] of Object.entries(report.screenshots)) if (v) rel[k] = relative(ctx.cwd, v).replace(/\\/g, "/");
+        report.screenshots = rel;
+      }
+      const out = JSON.stringify(report);
+      // Cap the payload so a pathological page can't flood the context window.
+      return { ok: report.ok || report.issues.length > 0, output: out.length > 12_000 ? out.slice(0, 12_000) + `… (${report.issues.length} issues total, truncated)` : out };
+    },
+  },
+  {
     name: "apply_patch",
     group: "services",
     description: "Apply a Codex-style patch to files in the workspace. Format:\n*** Begin Patch\n*** Add File: path\n+line\n*** Update File: path\n@@ optional context\n context_line\n-old_line\n+new_line\n*** Delete File: path\n*** Move to: newpath (after Update File)\n*** End Patch",
