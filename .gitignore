@@ -5,3 +5,4 @@ node_modules/
 *.log
 ds*.jsonl
 train*.jsonl
+samples/
