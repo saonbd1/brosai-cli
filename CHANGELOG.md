@@ -3,6 +3,22 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.77] — 2026-12-31
+
+### Added
+
+- Add Apache License 2.0
+
+### Fixed
+
+- fix: use glob pattern for node test runner in npm test script
+
+### Changed
+
+- feat(tools): richer glob — path arg, braces/classes, robust gitignore
+- fix(test): init a git repo in tool-test workspaces so .gitignore is honored
+
+
 ## [v0.6.76] — 2026-12-31
 
 ### Changed
