@@ -250,6 +250,125 @@ async function webSearch(q: string, max: number): Promise<ToolResult> {
   }
 }
 
+/* ---------------- free image generation (generate_image) ---------------- */
+
+// Hard cap on image bytes we will download; guards against a hostile/broken
+// endpoint pushing an unbounded body into the workspace (see the fix playbook).
+const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+
+interface GeneratedImage {
+  buf: Buffer;
+  contentType: string;
+  width: number;
+  height: number;
+}
+
+/** Fetch a URL body as bytes, streaming so oversized responses are cut early. */
+async function fetchImageBytes(url: string, signal?: AbortSignal, timeoutMs = 240_000, headers?: Record<string, string>): Promise<{ buf: Buffer; contentType: string }> {
+  const signals = [AbortSignal.timeout(timeoutMs)];
+  if (signal) signals.push(signal);
+  const res = await fetch(url, { signal: AbortSignal.any(signals), redirect: "follow", headers });
+  if (!res.ok) throw new Error(`image API HTTP ${res.status}`);
+  const ct = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!ct.startsWith("image/")) throw new Error(`unexpected content-type from image API: ${ct || "none"}`);
+  if (!res.body) throw new Error("empty image response body");
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > IMAGE_MAX_BYTES) throw new Error(`image too large (>${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)}MB)`);
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { buf: Buffer.concat(chunks), contentType: ct };
+}
+
+/** Pollinations' classic URL endpoint — free, no key, ~1 image / 45s per network. */
+async function generateViaPollinations(prompt: string, w: number, h: number, signal?: AbortSignal): Promise<GeneratedImage> {
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true&model=flux`;
+  const { buf, contentType } = await fetchImageBytes(url, signal);
+  return { buf, contentType, width: w, height: h };
+}
+
+/**
+ * Pollinations' authenticated endpoint (gen.pollinations.ai) — needs the
+ * POLLINATIONS_API_KEY (sk_…) env var. Not throttled to 1/45s like the keyless
+ * URL and gives larger images. Auth goes in the Authorization header (never in
+ * the URL, which is the safer path the docs recommend).
+ */
+async function generateViaPollinationsKeyed(prompt: string, w: number, h: number, signal?: AbortSignal): Promise<GeneratedImage> {
+  const key = process.env.POLLINATIONS_API_KEY?.trim();
+  if (!key) throw new Error("Pollinations keyed source needs POLLINATIONS_API_KEY (sk_…) env var");
+  const qp = new URLSearchParams({ model: "black-forest-labs/flux.1-schnell", width: String(w), height: String(h) });
+  const url = `https://gen.pollinations.ai/image/${encodeURIComponent(prompt)}?${qp.toString()}`;
+  const { buf, contentType } = await fetchImageBytes(url, signal, 120_000, { authorization: `Bearer ${key}` });
+  return { buf, contentType, width: w, height: h };
+}
+
+/** Cloudflare Workers AI — requires a free account: set CLOUDFLARE_ACCOUNT_ID and
+ *  CLOUDFLARE_API_TOKEN. Fast, ~free (thousands of images/day), not size-limited. */
+async function generateViaCloudflare(prompt: string, w: number, h: number, signal?: AbortSignal): Promise<GeneratedImage> {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!accountId || !apiToken) throw new Error("Cloudflare source needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN env vars");
+  const res = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${apiToken}`, "content-type": "application/json" },
+      // Note: no `seed` param — the flux-1-schnell model rejects it with a 400.
+      body: JSON.stringify({ prompt, steps: 4 }),
+      // Cloudflare free tier can be slow under load — cap it short so a slow
+      // Cloudflare call falls back to Pollinations quickly instead of wedging
+      // the agent for minutes (Cloudflare stays first in the priority order).
+      signal: AbortSignal.any([AbortSignal.timeout(45_000), ...(signal ? [signal] : [])]),
+    },
+  );
+  if (!res.ok) throw new Error(`Cloudflare AI HTTP ${res.status}`);
+  const json: { result?: { image?: string }; success?: boolean; errors?: { message?: string }[] } = await res.json();
+  if (!json.success || !json.result?.image) {
+    throw new Error(`Cloudflare AI error: ${json.errors?.[0]?.message ?? "no image returned"}`);
+  }
+  // Response returns the JPEG as a base64 string; cap the decoded size defensively.
+  const buf = Buffer.from(json.result.image, "base64");
+  if (buf.length > IMAGE_MAX_BYTES) throw new Error(`image too large (>${Math.round(IMAGE_MAX_BYTES / 1024 / 1024)}MB)`);
+  return { buf, contentType: "image/jpeg", width: w, height: h };
+}
+
+/** Try the preferred source first, then the other enabled sources as fallbacks. */
+async function generateFromSource(src: string, prompt: string, w: number, h: number, signal?: AbortSignal): Promise<{ img: GeneratedImage; source: string }> {
+  const order = src === "cloudflare"
+    ? ["cloudflare", "pollinations-keyed", "pollinations"]
+    : src === "pollinations-keyed"
+      ? ["pollinations-keyed", "cloudflare", "pollinations"]
+      : src === "pollinations"
+        // Explicit keyless Pollinations — force it first (don't use the keyed one).
+        ? ["pollinations", "cloudflare", "pollinations-keyed"]
+        // Default priority: keyed Pollinations (authenticated, full-size) when
+        // POLLINATIONS_API_KEY is set, then Cloudflare, then keyless Pollinations.
+        : ["pollinations-keyed", "cloudflare", "pollinations"];
+  let lastErr = "";
+  for (const s of order) {
+    try {
+      const img = s === "cloudflare"
+        ? await generateViaCloudflare(prompt, w, h, signal)
+        : s === "pollinations-keyed"
+          ? await generateViaPollinationsKeyed(prompt, w, h, signal)
+          : await generateViaPollinations(prompt, w, h, signal);
+      return { img, source: s };
+    } catch (e) {
+      lastErr = `${s}: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+  throw new Error(lastErr || "no image source succeeded");
+}
+
 export const WEB_TOOLS: ToolDef[] = [
   {
     name: "web_fetch",
@@ -373,14 +492,15 @@ export const WEB_TOOLS: ToolDef[] = [
   {
     name: "generate_image",
     group: "media",
-    description: "Generate an image from a text prompt using Pollinations (free, no API key). Saves the image into the workspace and returns its path. To display it in the chat, embed it in your reply as ![description](/api/file?path=<workspace-relative-path>). Takes ~10-60s.",
+    description: "Generate an image from a text prompt using a free image source. Tries keyed Pollinations (gen.pollinations.ai) first when POLLINATIONS_API_KEY is set, then Cloudflare Workers AI, then keyless Pollinations. Saves the image into the workspace and returns its path. To display it in the chat, embed it in your reply as ![description](/api/file?path=<workspace-relative-path>). Takes ~10-60s.",
     parameters: {
       type: "object",
       properties: {
         prompt: { type: "string", description: "Image description" },
-        path: { type: "string", description: "Output path relative to workspace (default: generated/<slug>.jpg)" },
+        path: { type: "string", description: "Output path relative to workspace (default: generated/<slug>.<ext>)" },
         width: { type: "integer", description: "Width in px (default 1024, max 2048)" },
         height: { type: "integer", description: "Height in px (default 1024, max 2048)" },
+        source: { type: "string", enum: ["pollinations", "pollinations-keyed", "cloudflare"], description: "Preferred provider (default: keyed Pollinations if POLLINATIONS_API_KEY is set, else Pollinations). Cloudflare needs CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN; pollinations-keyed needs POLLINATIONS_API_KEY. Others are tried as fallbacks if the preferred one fails or is unavailable." },
       },
       required: ["prompt"],
       additionalProperties: false,
@@ -390,16 +510,12 @@ export const WEB_TOOLS: ToolDef[] = [
       if (!prompt) return { ok: false, output: "generate_image requires a prompt" };
       const w = Math.min(Math.max(256, Number(args.width) || 1024), 2048);
       const h = Math.min(Math.max(256, Number(args.height) || 1024), 2048);
-      const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true&model=flux`;
+      const preferred = String(args.source ?? "").trim().toLowerCase();
+      const trySource = preferred === "cloudflare" || preferred === "pollinations-keyed" ? preferred : "pollinations";
       try {
-        const signals = [AbortSignal.timeout(180_000)];
-        if (ctx.signal) signals.push(ctx.signal);
-        const res = await fetch(url, { signal: AbortSignal.any(signals), redirect: "follow" });
-        if (!res.ok) return { ok: false, output: `image API HTTP ${res.status}` };
-        const ct = res.headers.get("content-type") ?? "";
-        if (!ct.startsWith("image/")) return { ok: false, output: `unexpected content-type from image API: ${ct || "none"}` };
-        const buf = Buffer.from(await res.arrayBuffer());
-        const ext = ct.includes("png") ? ".png" : ct.includes("webp") ? ".webp" : ".jpg";
+        const { img, source } = await generateFromSource(trySource, prompt, w, h, ctx.signal);
+        const { buf, contentType, width, height } = img;
+        const ext = contentType.includes("png") ? ".png" : contentType.includes("webp") ? ".webp" : ".jpg";
         const slug = prompt.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "image";
         const rel = args.path ? String(args.path) : `generated/${slug}-${Date.now().toString(36)}${ext}`;
         const p = safePath(ctx, rel);
@@ -407,9 +523,11 @@ export const WEB_TOOLS: ToolDef[] = [
         writeFileSync(p, buf);
         invalidateFileListCache();
         const urlPath = rel.replace(/\\/g, "/");
-        return { ok: true, output: `Generated ${relative(ctx.cwd, p)} (${Math.round(buf.length / 1024)}KB, ${w}x${h}) — embed in reply as: ![${slug}](/api/file?path=${encodeURIComponent(urlPath)})` };
+        const via = source === "pollinations" ? "" : ` (via ${source})`;
+        return { ok: true, output: `Generated ${relative(ctx.cwd, p)} (${Math.round(buf.length / 1024)}KB, ${width}x${height}${via}) — embed in reply as: ![${slug}](/api/file?path=${encodeURIComponent(urlPath)})` };
       } catch (e) {
-        return { ok: false, output: `generate_image failed: ${e instanceof Error ? e.message : String(e)}` };
+        const lastErr = e instanceof Error ? e.message : String(e);
+        return { ok: false, output: `generate_image failed: ${lastErr}` };
       }
     },
   },

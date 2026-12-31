@@ -341,6 +341,7 @@ The released binary contains **capabilities, not credentials**. Every privileged
 - [x] Ollama/local model support — keyless provider, `brosai models` discovery
 - [x] Provider layer: OpenAI-compatible + Anthropic, retries
 - [x] Provider catalog (8 providers) + env/config key resolution
+- [x] `generate_image` — free multi-source image generation (keyed Pollinations → Cloudflare Workers AI → keyless Pollinations) with automatic fallback and 20MB download cap
 - [x] Interactive REPL + one-shot mode + `--json`
 - [x] Session persistence, `--continue`, `--resume`, `brosai sessions`
 - [x] Command approval prompts, workspace sandbox
