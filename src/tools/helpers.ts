@@ -130,8 +130,8 @@ export function commandHint(r: { code: number; stderr: string }): string {
   return "";
 }
 
-export function globToRegex(glob: string): RegExp {
-  let re = "";
+export function globToRegex(glob: string, flags = ""): RegExp {
+  let re = "", depth = 0;
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];
     if (c === "*") {
@@ -140,8 +140,25 @@ export function globToRegex(glob: string): RegExp {
         else { re += ".*"; i += 1; }
       } else re += "[^/]*";
     } else if (c === "?") re += "[^/]";
+    else if (c === "[" && glob.indexOf("]", i + 2) > 0) {
+      const end = glob.indexOf("]", i + 2);
+      let body = glob.slice(i + 1, end).replace(/[\\[\]]/g, "\\$&");
+      if (body[0] === "!" || body[0] === "^") body = "^/" + body.slice(1);
+      try { new RegExp(`[${body}]`); re += `[${body}]`; i = end; } catch { re += "\\["; }
+    } else if (c === "{" && closingBrace(glob, i) > 0) { re += "(?:"; depth++; }
+    else if (c === "}" && depth) { re += ")"; depth--; }
+    else if (c === "," && depth) re += "|";
     else if ("\\^$.|+()[]{}".includes(c)) re += "\\" + c;
     else re += c;
   }
-  return new RegExp(`^${re}$`);
+  return new RegExp(`^${re}$`, flags);
+}
+
+/** Index of the "}" matching the "{" at `open`, or -1 (then the brace is literal). */
+function closingBrace(glob: string, open: number): number {
+  for (let i = open, depth = 0; i < glob.length; i++) {
+    if (glob[i] === "{") depth++;
+    else if (glob[i] === "}" && --depth === 0) return i;
+  }
+  return -1;
 }

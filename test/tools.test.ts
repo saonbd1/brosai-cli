@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 // Tool-layer integration tests: every hermetic tool in TOOLS, driven through
 // the real runTool() dispatch the agent uses, against a temp workspace.
 // Network-dependent tools (web_fetch) run against a local server through
@@ -10,7 +11,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync, rmSync, createReadStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { TOOLS, runTool, toolSpecs, safePath, type ToolContext } from "../src/tools/index.ts";
 import { invalidateFileListCache } from "../src/tools/fast.ts";
@@ -24,12 +24,6 @@ const isWin = process.platform === "win32";
 
 function workspace(name: string): string {
   const d = mkdtempSync(join(tmpdir(), `brosai-tools-${name}-`));
-  // Make it a real git repo so listWorkspaceFiles takes the `git ls-files`
-  // path and .gitignore is honored (hermetic, independent of whether the OS
-  // temp dir happens to be inside a work tree on this machine).
-  execFileSync("git", ["init", "-q", d], { stdio: "ignore" });
-  execFileSync("git", ["-C", d, "config", "user.email", "test@example.com"], { stdio: "ignore" });
-  execFileSync("git", ["-C", d, "config", "user.name", "test"], { stdio: "ignore" });
   return d;
 }
 function ctxFor(cwd: string, extra: Partial<ToolContext> = {}): ToolContext {
@@ -295,10 +289,35 @@ test("glob: basename patterns match anywhere, slashes anchor, gitignored skipped
 
   const none = await call("glob", { pattern: "*.zzz" }, ctx);
   assert.equal(none.ok, true);
-  assert.equal(none.output, "No matches");
+  assert.match(none.output, /^No matches/);
 
   const ignored = await call("glob", { pattern: "*.log" }, ctx);
-  assert.equal(ignored.output, "No matches", "gitignored files must be excluded");
+  assert.match(ignored.output, /^No matches/, "gitignored files must be excluded");
+});
+
+test("glob: braces, classes, path forms, case, path arg, deleted and ignored-parent", async () => {
+  const ws = workspace("glob2");
+  for (const f of ["src/a.ts", "src/b.tsx", "src/c.js", "src/gone.ts", "app/[id]/page.tsx", "README.md"]) write(ws, f, "x");
+  execSync("git init -q && git add -A", { cwd: ws });
+  rmSync(join(ws, "src/gone.ts"));
+  const ctx = ctxFor(ws);
+  const find = async (args: object) => {
+    invalidateFileListCache();
+    return (await call("glob", args, ctx)).output.split("\n").sort().join();
+  };
+
+  assert.equal(await find({ pattern: "src/**/*.{ts,tsx}" }), "src/a.ts,src/b.tsx");
+  assert.equal(await find({ pattern: "src/*.[tj]s" }), "src/a.ts,src/c.js");
+  assert.equal(await find({ pattern: "app/[id]/*.tsx" }), "app/[id]/page.tsx");
+  for (const pattern of ["./src/*.ts", "src\\*.ts", join(ws, "src/*.ts")]) assert.equal(await find({ pattern }), "src/a.ts", pattern);
+  assert.equal(await find({ pattern: "src/" }), "src/a.ts,src/b.tsx,src/c.js");
+  assert.equal(await find({ pattern: "readme.md" }), "README.md");
+  assert.equal(await find({ pattern: "*.ts", path: "src" }), "src/a.ts");
+
+  write(ws, ".gitignore", "proj/\n");
+  write(ws, "proj/x.ts", "x");
+  invalidateFileListCache();
+  assert.equal((await call("glob", { pattern: "*.ts" }, ctxFor(join(ws, "proj")))).output, "x.ts");
 });
 
 test("grep: matches, case, glob filter, files_only, bad regex, missing path", async () => {

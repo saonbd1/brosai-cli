@@ -3,7 +3,8 @@
  * everything here works on absolute paths and the caller does the sandbox check.
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync, type Dirent } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, type Dirent } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 
 const tick = () => new Promise<void>((r) => setImmediate(r));
@@ -16,15 +17,51 @@ export const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".next", "targ
 
 const posix = (p: string) => (sep === "/" ? p : p.split(sep).join("/"));
 
-function gitFiles(base: string): Promise<string[] | null> {
+function git(base: string, args: string[]): Promise<string[] | null> {
   return new Promise((res) => {
     execFile(
       "git",
-      ["-C", base, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+      ["-C", base, ...args],
       { maxBuffer: 128 * 1024 * 1024, timeout: 15_000, windowsHide: true },
       (err, out) => res(err ? null : String(out).split("\0").filter(Boolean)),
     );
   });
+}
+
+// An empty throwaway repo, so git can apply .gitignore rules to folders that aren't repos.
+let scratch: string | null | undefined;
+function scratchGitDir(): string | null {
+  if (scratch !== undefined) return scratch;
+  try {
+    const dir = mkdtempSync(join(tmpdir(), "brosai-ignore-"));
+    execFileSync("git", ["init", "-q", dir], { stdio: "ignore", timeout: 5000, windowsHide: true });
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+    return (scratch = join(dir, ".git"));
+  } catch {
+    return (scratch = null);
+  }
+}
+
+/** For a folder with no usable repo. null means "walk it": no git, or it holds nested repos. */
+async function ignoreAwareFiles(base: string): Promise<string[] | null> {
+  const dir = scratchGitDir();
+  if (!dir) return null;
+  const skip = [...SKIP_DIRS].flatMap((d) => ["-x", `${d}/`]);
+  const files = await git(base, [`--git-dir=${dir}`, "--work-tree=.", "ls-files", "-z", "--others", "--exclude-standard", ...skip]);
+  return files && !files.some((f) => f.endsWith("/")) ? files : null;
+}
+
+/** null means "not a git repo, or an enclosing repo ignores this folder". */
+async function gitFiles(base: string): Promise<string[] | null> {
+  const [listed, deleted] = await Promise.all([
+    git(base, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]),
+    git(base, ["ls-files", "-z", "--deleted"]),
+  ]);
+  if (!listed) return null;
+  // check-ignore exits 0 (non-null here) only when `base` itself is ignored
+  if (!listed.length && (await git(base, ["check-ignore", "-q", "."]))) return null;
+  const gone = new Set(deleted ?? []);
+  return gone.size ? listed.filter((f) => !gone.has(f)) : listed;
 }
 
 async function walkFiles(base: string, maxFiles: number): Promise<string[]> {
@@ -59,7 +96,7 @@ export async function listWorkspaceFiles(cwd: string, base: string, maxFiles = 3
   const key = `${cwd}${base}${maxFiles}`;
   const hit = fileListCache.get(key);
   if (hit && Date.now() - hit.ts < FILE_LIST_TTL_MS) return hit.files;
-  const rel = (await gitFiles(base)) ?? (await walkFiles(base, maxFiles));
+  const rel = (await gitFiles(base)) ?? (await ignoreAwareFiles(base)) ?? (await walkFiles(base, maxFiles));
   const prefix = posix(relative(cwd, base));
   const out = prefix ? rel.map((f) => `${prefix}/${f}`) : rel;
   out.sort();
@@ -69,10 +106,13 @@ export async function listWorkspaceFiles(cwd: string, base: string, maxFiles = 3
 }
 
 /** gitignore-style glob rule: a pattern without "/" matches the basename anywhere. */
-export function globMatcher(globToRegex: (g: string) => RegExp, pattern: string): (relPath: string) => boolean {
-  const re = globToRegex(pattern);
-  if (pattern.includes("/")) return (p) => re.test(p);
-  return (p) => re.test(p.slice(p.lastIndexOf("/") + 1));
+export function globMatcher(globToRegex: (g: string, flags?: string) => RegExp, pattern: string, flags = ""): (relPath: string) => boolean {
+  const re = globToRegex(pattern, flags);
+  // "[id]" is a character class in a glob but a literal folder name in many web apps: accept both
+  const literal = pattern.includes("[") ? globToRegex(pattern.replace(/\[/g, "[[]"), flags) : null;
+  const test = (s: string) => re.test(s) || !!literal?.test(s);
+  if (pattern.includes("/")) return test;
+  return (p) => test(p.slice(p.lastIndexOf("/") + 1));
 }
 
 /* ------------------------------------------------------------------ */
@@ -361,7 +401,7 @@ async function jsGrep(o: GrepOptions, files: string[]): Promise<string[]> {
   return out;
 }
 
-export async function grepWorkspace(o: GrepOptions, globToRegex: (g: string) => RegExp, abs: string): Promise<string> {
+export async function grepWorkspace(o: GrepOptions, globToRegex: (g: string, flags?: string) => RegExp, abs: string): Promise<string> {
   const cap = (lines: string[]) => {
     const shown = lines.slice(0, o.maxResults);
     return shown.join("\n") + (lines.length > o.maxResults ? `\n…[more results omitted; narrow the pattern, path or glob]` : "");

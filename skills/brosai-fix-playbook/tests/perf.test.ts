@@ -30,7 +30,7 @@ ok("glob **/*.ts", r.output.split("\n").sort().join() === "src/a.ts,src/crlf.ts,
 r = await call("glob", { pattern: "*.ts" }); ok("glob '*.ts' matches basenames at any depth", r.output.includes("src/a.ts"), r.output);
 r = await call("glob", { pattern: "**/*.yml" }); ok("glob finds dotfolders (.github)", r.output === ".github/ci.yml", r.output);
 r = await call("glob", { pattern: "**/*.js" }); ok("glob respects .gitignore (no node_modules)", !r.output.includes("node_modules") && r.output.includes("src/b.js"), r.output);
-r = await call("glob", { pattern: "**/*.log" }); ok("glob respects *.log ignore", r.output === "No matches", r.output);
+r = await call("glob", { pattern: "**/*.log" }); ok("glob respects *.log ignore", r.output.startsWith("No matches"), r.output);
 
 r = await call("grep", { pattern: "foo\\(" });
 ok("grep finds matches, skips ignored+binary", r.output.includes("src/a.ts:2:foo(Alpha)") && !r.output.includes("node_modules") && !r.output.includes("debug.log") && !r.output.includes("img.bin"), r.output);

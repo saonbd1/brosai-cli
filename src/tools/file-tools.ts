@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, dirname, join, relative, resolve, sep } from "node:path";
 import { execFileSync } from "node:child_process";
 import { BinaryFileError, findGitBash, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readLineRange, runShell } from "./fast.ts";
 import { MAX_OUTPUT, safePath, writeAtomic, locateEdit, editMissHint, pathHint, commandHint, globToRegex, clip } from "./helpers.ts";
@@ -141,21 +141,53 @@ export const FILE_TOOLS: ToolDef[] = [
   },
   {
     name: "glob",
-    description: "Find workspace files by glob, e.g. 'src/**/*.ts' or '*.ts' (any depth). Respects .gitignore.",
+    description: "Find workspace files by glob, e.g. 'src/**/*.{ts,tsx}' or '*.ts' (any depth). A directory name lists the files under it. Optional path limits the search to a folder. Respects .gitignore.",
     parameters: {
       type: "object",
-      properties: { pattern: { type: "string" } },
+      properties: {
+        pattern: { type: "string" },
+        path: { type: "string", description: "Folder to search in; the pattern is relative to it" },
+      },
       required: ["pattern"],
       additionalProperties: false,
     },
     async execute(args: any, ctx: ToolContext): Promise<ToolResult> {
-      const files = await listWorkspaceFiles(ctx.cwd, ctx.cwd);
-      const match = globMatcher(globToRegex, String(args.pattern));
-      const hits: string[] = [];
-      let total = 0;
-      for (const f of files) if (match(f)) { total++; if (hits.length < 500) hits.push(f); }
-      if (!total) return { ok: true, output: "No matches" };
-      return { ok: true, output: hits.join("\n") + (total > hits.length ? `\n…[${total - hits.length} more matches; narrow the pattern]` : "") };
+      const base = args.path ? safePath(ctx, String(args.path)) : ctx.cwd;
+      if (!existsSync(base) || !statSync(base).isDirectory()) {
+        const hint = await pathHint(ctx, String(args.path));
+        return { ok: false, output: `Not a directory: ${args.path}${hint ? `. ${hint}` : ""}` };
+      }
+      let pattern = String(args.pattern).replace(/\\/g, "/");
+      if (isAbsolute(pattern)) pattern = relative(base, pattern).replace(/\\/g, "/");
+      pattern = pattern.replace(/^(\.\/)+/, "");
+      if (pattern === ".." || pattern.startsWith("../")) return { ok: false, output: `Pattern is outside the search folder: ${args.pattern}` };
+      const dir = pattern.replace(/\/+$/, "");
+      const isDir = dir !== "" && existsSync(join(base, dir)) && statSync(join(base, dir)).isDirectory();
+      if (isDir) pattern = `${dir}/**`;
+
+      const files = await listWorkspaceFiles(ctx.cwd, base);
+      const prefix = relative(ctx.cwd, base).replace(/\\/g, "/");
+      const cut = prefix ? prefix.length + 1 : 0;
+      const find = (flags: string) => {
+        const match = globMatcher(globToRegex, pattern, flags);
+        return files.filter((f) => match(f.slice(cut)));
+      };
+      let hits = find("");
+      if (!hits.length) hits = find("i"); // wrong-case guesses like readme.md
+      if (!hits.length) return { ok: true, output: `No matches (searched ${files.length} files)` };
+      const total = hits.length;
+      if (total > 500) {
+        // too many to show: keep the most recently modified
+        const mtime = new Map<string, number>();
+        let n = 0;
+        for (const f of hits) {
+          // statSync is several times faster than thousands of async stats; yield now and then
+          try { mtime.set(f, statSync(join(ctx.cwd, f)).mtimeMs); } catch {}
+          if (++n % 4000 === 0) await new Promise<void>((r) => setImmediate(r));
+        }
+        hits = hits.sort((a, b) => (mtime.get(b) ?? 0) - (mtime.get(a) ?? 0)).slice(0, 500);
+      }
+      return { ok: true, output: hits.join("\n") + (total > 500 ? `\n…[${total - 500} older matches omitted; narrow the pattern or set path]` : "") };
     },
   },
   {
