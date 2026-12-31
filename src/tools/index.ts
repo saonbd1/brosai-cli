@@ -12,6 +12,7 @@ import type { ToolContext, ToolDef, ToolResult } from "./types.ts";
 export type { TodoItem, ToolDef, ToolContext, ToolResult } from "./types.ts";
 export { safePath } from "./helpers.ts";
 export { MCP_MANAGE_TOOLS } from "./mcp-manage.ts";
+export { imageSourceOrder } from "./web.ts";
 
 function oneLiner(d: string): string {
   const s = d.split(/[.\n]/)[0].trim();

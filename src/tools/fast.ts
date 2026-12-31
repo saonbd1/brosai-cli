@@ -249,6 +249,16 @@ export function findGitBash(): string | null {
   return null;
 }
 
+/** Spawn arguments for one command. cmd.exe needs the line verbatim: Node's default
+ *  Windows quoting turns every `"` into `\\"`, which cmd.exe does not understand. */
+export function shellInvocation(command: string, isWin: boolean, gitBash?: string | null, useLogin = false): { shell: string; args: string[]; verbatim: boolean } {
+  if (!isWin) return { shell: "/bin/bash", args: [useLogin ? "-lc" : "-c", command], verbatim: false };
+  if (gitBash) return { shell: gitBash, args: ["-c", command], verbatim: false };
+  // cmd.exe pipes emit the OEM/ANSI codepage, not UTF-8 — switch to 65001 first.
+  // With /s, cmd strips only the outer pair of quotes and runs the rest as typed.
+  return { shell: "cmd.exe", args: ["/d", "/s", "/c", `"chcp 65001>nul & ${command}"`], verbatim: true };
+}
+
 export async function runShell(command: string, cwd: string, timeoutMs: number, signal?: AbortSignal, gitBash?: string | null): Promise<ShellResult> {
   const isWin = process.platform === "win32";
   const lp = await getLoginPath();
@@ -258,16 +268,10 @@ export async function runShell(command: string, cwd: string, timeoutMs: number, 
     env.PATH = [...lp.split(":"), ...[...have]].filter((p, i, a) => p && a.indexOf(p) === i).join(":");
   }
   const useLogin = process.env.BROSAI_LOGIN_SHELL === "1";
-  const useBash = isWin && !!gitBash;
-  const shell = isWin ? (useBash ? gitBash! : "cmd.exe") : "/bin/bash";
-  // cmd.exe pipes emit the OEM/ANSI codepage, not UTF-8 — switch the console to
-  // 65001 first so non-ASCII output (localized errors, unicode filenames) decodes correctly.
-  const args = isWin
-    ? (useBash ? ["-c", command] : ["/d", "/s", "/c", `chcp 65001>nul & ${command}`])
-    : [useLogin ? "-lc" : "-c", command];
+  const { shell, args, verbatim } = shellInvocation(command, isWin, gitBash, useLogin);
 
   return await new Promise<ShellResult>((resolve) => {
-    const child = spawn(shell, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !isWin, windowsHide: true });
+    const child = spawn(shell, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: !isWin, windowsHide: true, windowsVerbatimArguments: verbatim });
     const out = new Capture(14_000, 14_000), err = new Capture(4_000, 6_000);
     let timedOut = false, cancelled = false, done = false;
     child.stdout!.setEncoding("utf8"); child.stderr!.setEncoding("utf8");

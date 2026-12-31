@@ -118,12 +118,17 @@ export const FILE_TOOLS: ToolDef[] = [
       }
       if (ctx.approve && !(await ctx.approve(args.command))) return { ok: false, output: "Command denied by user" };
       const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
-      let r = await runShell(cmd, ctx.cwd, timeout, ctx.signal);
-      let viaBash = false;
+      // cmd.exe /c runs only the first line of a multi-line command and still exits 0.
+      const multiline = process.platform === "win32" && /\n/.test(cmd.trim());
+      const bashForLines = multiline ? findGitBash() : null;
+      if (multiline && !bashForLines) return { ok: false, output: "Not run: cmd.exe would execute only the first line. Join the steps with && or write a script file and run it." };
+      let r = await runShell(cmd, ctx.cwd, timeout, ctx.signal, bashForLines);
+      let viaBash = !!bashForLines;
       // cmd.exe cannot parse Unix syntax — if it failed on an unknown command and Git Bash
       // exists, retry once under bash (same command string the user approved).
-      if (process.platform === "win32" && r.code !== 0 && !r.timedOut && !r.cancelled
-          && /is not recognized as an internal or external command|command not found|was unexpected at this time|syntax of the command is incorrect/i.test(r.stderr)) {
+      if (process.platform === "win32" && !viaBash && r.code !== 0 && !r.timedOut && !r.cancelled
+          && (/is not recognized as an internal or external command|command not found|was unexpected at this time|syntax of the command is incorrect/i.test(r.stderr)
+            || (cmd.includes("/dev/null") && /cannot find the path specified/i.test(r.stderr)))) {
         const bash = findGitBash();
         if (bash) {
           const r2 = await runShell(cmd, ctx.cwd, timeout, ctx.signal, bash);
@@ -131,7 +136,7 @@ export const FILE_TOOLS: ToolDef[] = [
         }
       }
       invalidateFileListCache(); // commands can create/delete/rename files
-      const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : "", viaBash ? "[auto-retried via Git Bash]" : ""].filter(Boolean).join("\n");
+      const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : "", viaBash ? (bashForLines ? "[ran via Git Bash: multi-line command]" : "[auto-retried via Git Bash]") : ""].filter(Boolean).join("\n");
       const hint = r.code !== 0 && !r.timedOut && !r.cancelled ? commandHint(r) : "";
       return {
         ok: r.code === 0 && !r.timedOut && !r.cancelled,

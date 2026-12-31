@@ -1,3 +1,4 @@
+import { shellInvocation } from "../src/tools/fast.ts";
 import { execSync } from "node:child_process";
 // Tool-layer integration tests: every hermetic tool in TOOLS, driven through
 // the real runTool() dispatch the agent uses, against a temp workspace.
@@ -12,7 +13,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, symlin
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, type Server } from "node:http";
-import { TOOLS, runTool, toolSpecs, safePath, type ToolContext } from "../src/tools/index.ts";
+import { TOOLS, runTool, toolSpecs, safePath, imageSourceOrder, type ToolContext } from "../src/tools/index.ts";
 import { invalidateFileListCache } from "../src/tools/fast.ts";
 
 // Hermetic: never touch the real ~/.brosai (skills, memory, config).
@@ -627,4 +628,32 @@ test("web_fetch: bad URL, non-http protocol, loopback blocked without hatch", as
   const loopback = await call("web_fetch", { url: "http://127.0.0.1:9/nope" }, ctx);
   assert.equal(loopback.ok, false);
   assert.match(loopback.output, /blocked/);
+});
+
+/* ------------------------------------------------------------------ */
+/* generate_image source priority                                       */
+/* ------------------------------------------------------------------ */
+
+test("generate_image: keyless Pollinations is only ever a fallback, never first", () => {
+  // Default (no source): keyed Pollinations -> Cloudflare -> keyless (last resort).
+  assert.deepEqual(imageSourceOrder(undefined), ["pollinations-keyed", "cloudflare", "pollinations"]);
+  assert.deepEqual(imageSourceOrder(""), ["pollinations-keyed", "cloudflare", "pollinations"]);
+
+  // Forcing cloudflare or keyed pollinations puts that source first, keyless last.
+  assert.deepEqual(imageSourceOrder("cloudflare"), ["cloudflare", "pollinations-keyed", "pollinations"]);
+  assert.deepEqual(imageSourceOrder("pollinations-keyed"), ["pollinations-keyed", "cloudflare", "pollinations"]);
+
+  // In every ordering, keyless "pollinations" is the final element (only used when
+  // the keyed/Cloudflare sources fail or are unconfigured).
+  for (const o of [imageSourceOrder(undefined), imageSourceOrder("cloudflare"), imageSourceOrder("pollinations-keyed")]) {
+    assert.equal(o[o.length - 1], "pollinations", "keyless must always be last");
+  }
+});
+
+test("shellInvocation: cmd.exe gets the command line verbatim (quotes intact)", () => {
+  const cmd = 'git commit -m "fix: two words"';
+  const win = shellInvocation(cmd, true);
+  assert.equal(win.verbatim, true);
+  assert.equal(win.args.at(-1), `"chcp 65001>nul & ${cmd}"`);
+  assert.deepEqual(shellInvocation(cmd, false).args, ["-c", cmd]);
 });

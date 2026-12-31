@@ -121,8 +121,10 @@ export async function pathHint(ctx: ToolContext, bad: string): Promise<string> {
 
 export function commandHint(r: { code: number; stderr: string }): string {
   const e = r.stderr;
-  if (r.code === 127 || /not recognized|command not found|no such file or directory/i.test(e))
+  if (r.code === 127 || /not recognized|command not found/i.test(e))
     return "Hint: command not found — check the name and that it is on PATH (Windows: `where <cmd>`).";
+  if (/no such file or directory|cannot find the (path|file) specified/i.test(e))
+    return "Hint: a path in the command does not exist — check it with list_dir or glob.";
   if (/is not a git repository/i.test(e))
     return "Hint: not inside a git repository — run `git init` or cd into the repo first.";
   if (/permission denied/i.test(e))

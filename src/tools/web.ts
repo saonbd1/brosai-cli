@@ -341,18 +341,24 @@ async function generateViaCloudflare(prompt: string, w: number, h: number, signa
   return { buf, contentType: "image/jpeg", width: w, height: h };
 }
 
+/** The order sources are tried, given a requested source. Keyless Pollinations is
+ *  always the last resort; keyed Pollinations and Cloudflare only run when their
+ *  keys are present (their generateVia* guards throw otherwise and we fall through).
+ *  Exported so tests can pin the priority without any network calls. */
+export function imageSourceOrder(src?: string): string[] {
+  const s = (src ?? "").trim().toLowerCase();
+  if (s === "cloudflare") return ["cloudflare", "pollinations-keyed", "pollinations"];
+  if (s === "pollinations-keyed") return ["pollinations-keyed", "cloudflare", "pollinations"];
+  if (s === "pollinations")
+    // Explicit keyless Pollinations — force it first (don't use the keyed one).
+    return ["pollinations", "cloudflare", "pollinations-keyed"];
+  // Default: keyed Pollinations, then Cloudflare, then keyless as the last resort.
+  return ["pollinations-keyed", "cloudflare", "pollinations"];
+}
+
 /** Try the preferred source first, then the other enabled sources as fallbacks. */
 async function generateFromSource(src: string, prompt: string, w: number, h: number, signal?: AbortSignal): Promise<{ img: GeneratedImage; source: string }> {
-  const order = src === "cloudflare"
-    ? ["cloudflare", "pollinations-keyed", "pollinations"]
-    : src === "pollinations-keyed"
-      ? ["pollinations-keyed", "cloudflare", "pollinations"]
-      : src === "pollinations"
-        // Explicit keyless Pollinations — force it first (don't use the keyed one).
-        ? ["pollinations", "cloudflare", "pollinations-keyed"]
-        // Default priority: keyed Pollinations (authenticated, full-size) when
-        // POLLINATIONS_API_KEY is set, then Cloudflare, then keyless Pollinations.
-        : ["pollinations-keyed", "cloudflare", "pollinations"];
+  const order = imageSourceOrder(src);
   let lastErr = "";
   for (const s of order) {
     try {
