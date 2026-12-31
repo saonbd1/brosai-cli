@@ -3,6 +3,14 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.78] — 2027-01-01
+
+### Changed
+
+- chore: ignore samples/ test images
+- feat(tools): generate_image via Cloudflare + Pollinations API, watermark-free
+
+
 ## [v0.6.77] — 2026-12-31
 
 ### Added
