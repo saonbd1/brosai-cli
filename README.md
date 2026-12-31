@@ -374,3 +374,7 @@ The released binary contains **capabilities, not credentials**. Every privileged
 - [ ] Polish pass on dashboard mobile layout + empty states
 - [ ] Decide on MCP resources/prompts scope — implement or defer
 - [x] Host `brosai web` on the Oracle VM behind the Cloudflare tunnel — live at `https://chat.saonbd.bond` (systemd `brosai-web.service`, `BROS_WEB_TOKEN` auth)
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

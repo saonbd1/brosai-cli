@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "description": "BrosAi — personal CLI coding agent",
   "type": "module",
+  "license": "Apache-2.0",
   "bin": {
     "brosai": "./src/cli.ts"
   },
