@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.79] — 2027-01-01
+
+### Fixed
+
+- fix(run_command): show a helpful hint when a path in the command does not exist (no such file or directory / cannot find the path or file specified)
+
+
 ## [v0.6.78] — 2027-01-01
 
 ### Changed
