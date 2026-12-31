@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync, rmSync, createReadStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { TOOLS, runTool, toolSpecs, safePath, type ToolContext } from "../src/tools/index.ts";
 import { invalidateFileListCache } from "../src/tools/fast.ts";
@@ -23,6 +24,12 @@ const isWin = process.platform === "win32";
 
 function workspace(name: string): string {
   const d = mkdtempSync(join(tmpdir(), `brosai-tools-${name}-`));
+  // Make it a real git repo so listWorkspaceFiles takes the `git ls-files`
+  // path and .gitignore is honored (hermetic, independent of whether the OS
+  // temp dir happens to be inside a work tree on this machine).
+  execFileSync("git", ["init", "-q", d], { stdio: "ignore" });
+  execFileSync("git", ["-C", d, "config", "user.email", "test@example.com"], { stdio: "ignore" });
+  execFileSync("git", ["-C", d, "config", "user.name", "test"], { stdio: "ignore" });
   return d;
 }
 function ctxFor(cwd: string, extra: Partial<ToolContext> = {}): ToolContext {
