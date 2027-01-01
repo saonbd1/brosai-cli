@@ -69,9 +69,9 @@ export interface WebControl {
   getState(): WebState;
   setMode(mode: "act" | "plan"): void;
   setCwd?(path: string): Promise<{ ok: boolean; error?: string }>;
-  setProvider(id: string): Promise<{ ok: boolean; error?: string }>;
+  setProvider(id: string, model?: string): Promise<{ ok: boolean; error?: string }>;
   configureProvider?(input: { id?: string; name?: string; baseUrl?: string; apiKey?: string; apiKeyCmd?: string; model?: string; contextWindow?: number }): Promise<{ ok: boolean; error?: string }>;
-  listProviderModels?(baseUrl: string, apiKey?: string): Promise<{ models: string[]; error?: string }>;
+  listProviderModels?(baseUrl: string, apiKey?: string, providerId?: string): Promise<{ models: string[]; error?: string }>;
   addMcp(input: McpAddInput): Promise<{ ok: boolean; error?: string }>;
   removeMcp(name: string): Promise<{ ok: boolean; error?: string }>;
   toggleMcp?(name: string): Promise<{ ok: boolean; error?: string }>;
@@ -470,17 +470,17 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         return json(200, { ok: true });
       }
       if (req.method === "POST" && url.pathname === "/api/provider" && ctl) {
-        const { id } = await readBody();
+        const { id, model } = await readBody();
         if (!id) return json(400, { error: "id required" });
-        return json(200, await ctl.setProvider(String(id)));
+        return json(200, await ctl.setProvider(String(id), model ? String(model) : undefined));
       }
       if (req.method === "POST" && url.pathname === "/api/provider/configure" && ctl?.configureProvider) {
         return json(200, await ctl.configureProvider(await readBody()));
       }
       if (req.method === "POST" && url.pathname === "/api/provider/models" && ctl?.listProviderModels) {
-        const { baseUrl, apiKey } = await readBody();
+        const { baseUrl, apiKey, providerId } = await readBody();
         if (!baseUrl || !String(baseUrl).trim()) return json(400, { error: "baseUrl required" });
-        return json(200, await ctl.listProviderModels(String(baseUrl).trim(), apiKey ? String(apiKey) : undefined));
+        return json(200, await ctl.listProviderModels(String(baseUrl).trim(), apiKey ? String(apiKey) : undefined, providerId ? String(providerId) : undefined));
       }
       if (req.method === "POST" && url.pathname === "/api/mcp/add" && ctl) {
         const input = await readBody();

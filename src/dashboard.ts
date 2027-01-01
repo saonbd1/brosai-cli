@@ -228,6 +228,23 @@ export const DASHBOARD_HTML = `<!doctype html>
     .cpill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .cpill:hover{background:var(--hover);color:var(--fg2)}
     .cpill svg{flex:0 0 auto}
+    .model-picker{position:relative;flex:0 1 auto;min-width:0}
+    .model-picker .cpill{width:100%}
+    .model-pop{position:absolute;left:0;bottom:calc(100% + 8px);width:300px;max-width:calc(100vw - 32px);background:var(--panel2);border:1px solid var(--line2);border-radius:11px;box-shadow:var(--shadow);z-index:60;display:flex;flex-direction:column;max-height:min(420px,70vh);overflow:hidden}
+    .model-pop-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:12px;font-weight:600;color:var(--fg2)}
+    .model-pop-head .icon-btn{margin-left:auto;width:26px;height:26px;padding:0;font-size:14px;line-height:1}
+    .model-pop-list{overflow-y:auto;padding:6px}
+    .model-pop-list::-webkit-scrollbar{width:8px}
+    .model-pop-list::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:4px}
+    .model-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border-radius:7px;font-size:12.5px;color:var(--text);text-align:left;cursor:pointer}
+    .model-item:hover{background:var(--hover2)}
+    .model-item .m-check{width:14px;flex:0 0 14px;color:var(--accent-hi);font-size:12px;text-align:center}
+    .model-item .m-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12px}
+    .model-item .m-prov{margin-left:auto;flex:0 0 auto;color:var(--dim);font-size:11px}
+    .model-pop-foot{padding:8px 10px;border-top:1px solid var(--line)}
+    .model-pop-foot .icon-btn{width:100%;text-align:left;font-size:12px}
+    .model-pop-empty{padding:10px 12px;font-size:12px;color:var(--muted)}
+    .model-pop-search{margin:6px 6px 2px;height:30px;padding:0 9px;border:1px solid var(--line2);border-radius:7px;background:#0d1526;color:var(--text);font-size:12.5px;outline:none}
     .tok{margin-left:auto;font-family:var(--mono);font-size:10.5px;color:var(--dim);flex:0 0 auto}
     .send{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(180deg,#6a6bf5,var(--accent));color:#fff;flex:0 0 auto;box-shadow:0 2px 10px #5b5cf033;transition:filter .2s,transform .15s}
     .send:hover{background:#6b6cf5;filter:brightness(1.1)}
@@ -564,10 +581,22 @@ export const DASHBOARD_HTML = `<!doctype html>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 11.5 12.4 18a4 4 0 0 1-5.7-5.7l6.9-6.9a2.7 2.7 0 0 1 3.8 3.8l-6.9 6.9a1.4 1.4 0 0 1-2-2l6.3-6.3"></path></svg>
             </button>
             <input class="hidden" id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp" multiple>
-            <button class="cpill" id="modelPillBtn" title="Provider and model">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 20.4 8v8L12 20.4 3.6 16V8z"></path><path d="M12 12v8.4M3.6 8 12 12l8.4-4"></path></svg>
-              <span id="modelPill">model</span>
-            </button>
+            <div class="model-picker">
+              <button class="cpill" id="modelPillBtn" title="Choose provider and model" aria-haspopup="listbox" aria-expanded="false">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 20.4 8v8L12 20.4 3.6 16V8z"></path><path d="M12 12v8.4M3.6 8 12 12l8.4-4"></path></svg>
+                <span id="modelPill">model</span>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="flex:0 0 auto"><path d="m6 9 6 6 6-6"></path></svg>
+              </button>
+              <div class="model-pop hidden" id="modelPop" role="listbox" aria-label="Available models">
+                <div class="model-pop-head">
+                  <span id="modelPopTitle">Models</span>
+                  <button class="icon-btn" id="modelRefresh" title="Refresh model list">↻</button>
+                </div>
+                <input class="model-pop-search" id="modelPopSearch" placeholder="Search models…" autocomplete="off">
+                <div class="model-pop-list" id="modelPopList"></div>
+                <div class="model-pop-foot"><button class="icon-btn" id="modelManage">Manage providers…</button></div>
+              </div>
+            </div>
             <button class="cpill" id="skillsPill" title="Installed skills">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 18.4V6.4a1.4 1.4 0 0 1 1.4-1.4h4l2 2.4h7a1.4 1.4 0 0 1 1.4 1.4v9.6a1.4 1.4 0 0 1-1.4 1.4H5a1.4 1.4 0 0 1-1.4-1.4Z"></path></svg>
               <span id="skillsPillText">skills</span>
@@ -1319,7 +1348,55 @@ export const DASHBOARD_HTML = `<!doctype html>
     const renderModelList=(id,models)=>{const list=[...(models||modelLists[id]||[])];const cur=$('pModel').value.trim();if(cur&&!list.includes(cur))list.unshift(cur);$('pModelList').innerHTML=list.map(m=>\`<option value="\${esc(m)}">\`).join('')};
     const fillProv=()=>{const id=$('pProvider').value,p=providers.find(x=>x.id===id);$('pName').value=p?.name||'';$('pUrl').value=p?.baseUrl||'';$('pModel').value=p?.model||'';$('pMsg').textContent='';renderModelList(id,p?.models)};
     const openProv=()=>{closeSheets();$('provDrawer').classList.remove('hidden');fillProv()};
-    $('modelPillBtn').onclick=openProv;
+    /* chatbox model picker — loads all available models under the active provider */
+    const modelPop=$('modelPop'),modelPopList=$('modelPopList');
+    let modelPopBusy=false,modelPopProvider=null,modelPopModels=[],modelPopQuery='';
+    const activeProvider=()=>providers.find(p=>p.active);
+    const closeModelPop=()=>{modelPop.classList.add('hidden');$('modelPillBtn').setAttribute('aria-expanded','false')};
+    const renderModelPop=()=>{
+      const act=activeProvider();
+      $('modelPopTitle').textContent=act?\`\${act.name} · models\`:'Models';
+      const q=modelPopQuery.toLowerCase();
+      const shown=modelPopModels.filter(m=>!q||m.toLowerCase().includes(q));
+      modelPopList.innerHTML=shown.length?shown.map(m=>\`<button class="model-item" role="option" aria-selected="\${m===act?.model}" data-model="\${esc(m)}"><span class="m-check">\${m===act?.model?'✓':''}</span><span class="m-name">\${esc(m)}</span>\${act?\`<span class="m-prov">\${esc(act.name)}</span>\`:''}</button>\`).join(''):'<div class="model-pop-empty">'+(modelPopBusy?'Loading models…':modelPopModels.length?'No model matches your search.':'No models available for this provider yet.')+'</div>';
+    };
+    const fetchModelsFor=async(id,force)=>{
+      const p=providers.find(x=>x.id===id);if(!p||!p.baseUrl)return false;
+      modelPopBusy=true;renderModelPop();
+      try{
+        const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:p.baseUrl,providerId:id})});
+        if(r.models?.length){modelLists[id]=r.models;modelPopModels=r.models;modelPopBusy=false;renderModelPop();return true}
+        modelPopBusy=false;renderModelPop();return false;
+      }catch{modelPopBusy=false;renderModelPop();return false}
+    };
+    const openModelPop=async()=>{
+      if(!modelPop.classList.contains('hidden')){closeModelPop();return}
+      closeSheets();
+      const act=activeProvider();if(!act)return;
+      modelPopProvider=act.id;modelPopQuery='';$('modelPopSearch').value='';modelPopModels=modelLists[act.id]||act.models||[];
+      modelPop.classList.remove('hidden');$('modelPillBtn').setAttribute('aria-expanded','true');
+      renderModelPop();
+      // Always refresh on open so the list reflects the provider's current models.
+      await fetchModelsFor(act.id);
+    };
+    $('modelPillBtn').onclick=e=>{e.stopPropagation();openModelPop()};
+    $('modelPopSearch').addEventListener('input',e=>{modelPopQuery=e.target.value.trim();renderModelPop()});
+    $('modelPopSearch').addEventListener('click',e=>e.stopPropagation());
+    $('modelManage').onclick=()=>{closeModelPop();openProv()};
+    $('modelRefresh').onclick=async e=>{e.stopPropagation();if(modelPopProvider)await fetchModelsFor(modelPopProvider,true)};
+    modelPopList.addEventListener('click',async e=>{
+      const b=e.target.closest('[data-model]');if(!b||modelPopBusy)return;
+      const act=activeProvider();if(!act||b.dataset.model===act.model){closeModelPop();return}
+      modelPopBusy=true;renderModelPop();
+      const r=await api('/api/provider',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:act.id,model:b.dataset.model})});
+      modelPopBusy=false;
+      if(r.error){addError(r.error);renderModelPop();return}
+      closeModelPop();getState();
+    });
+    document.addEventListener('click',e=>{if(!modelPop.classList.contains('hidden')&&!e.target.closest('.model-picker'))closeModelPop()});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modelPop.classList.contains('hidden'))closeModelPop()});
+    /* keep the picker in sync after provider/model switches made elsewhere */
+    const _getState=getState;getState=async(...a)=>{closeModelPop();return _getState(...a)};
     $('provClose').onclick=()=>$('provDrawer').classList.add('hidden');
     const openConn=()=>{getState();$('connDrawer').classList.remove('hidden')};
     $('connToggle').onclick=openConn;$('connManageMcp').onclick=()=>{$('connDrawer').classList.add('hidden');openMcp()};
@@ -1332,7 +1409,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('homeSignOut').onclick=()=>$('signOut').click();
     $('homeSessions').addEventListener('click',e=>{const b=e.target.closest('[data-home-file]');if(!b)return;leaveAccountHome();openSession(b.dataset.homeFile)});
     $('pProvider').onchange=fillProv;
-    $('pFetch').onclick=async()=>{const u=$('pUrl').value.trim(),k=$('pKey').value.trim(),id=$('pProvider').value;if(!u){$('pMsg').textContent='base URL required';return}$('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});if(r.models?.length){modelLists[id]=r.models;renderModelList(id,r.models)}else $('pMsg').textContent=r.error||'none found';if(!r.error&&r.models?.length)$('pMsg').textContent=r.models.length+' models'};
+    $('pFetch').onclick=async()=>{const u=$('pUrl').value.trim(),k=$('pKey').value.trim(),id=$('pProvider').value;if(!u){$('pMsg').textContent='base URL required';return}$('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined,providerId:id})});if(r.models?.length){modelLists[id]=r.models;renderModelList(id,r.models)}else $('pMsg').textContent=r.error||'none found';if(!r.error&&r.models?.length)$('pMsg').textContent=r.models.length+' models'};
     $('pSave').onclick=async()=>{const body={id:$('pProvider').value,name:$('pName').value.trim(),baseUrl:$('pUrl').value.trim(),model:$('pModel').value.trim()};const k=$('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});$('pMsg').textContent=r.error||'saved';if(!r.error){$('provDrawer').classList.add('hidden');getState()}};
     /* rail actions */
     async function doCompact(){$('compactRail').disabled=true;const d=await api('/api/compact',{method:'POST'});$('compactRail').disabled=false;if(d.error){addError(d.error)}else{addNote('context compacted: '+d.before+' → '+d.after+' messages');getState()}};

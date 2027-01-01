@@ -5,7 +5,7 @@ import { C, type CliOpts } from "./ui.ts";
 import { runTurn, syncContextWindow, type Session } from "./session-ui.ts";
 import { SYSTEM_PROMPT, loadContextFiles } from "./prompt.ts";
 import { loadMemoryPrompt, resolveUserId } from "./memory.ts";
-import { isProviderConfigured, resolveProvider, safeProviderBaseUrl, storeKey, getProvider, PROVIDERS, execApiKeyCmd, type ResolvedProvider } from "./secrets.ts";
+import { isProviderConfigured, resolveProvider, safeProviderBaseUrl, storeKey, getProvider, PROVIDERS, execApiKeyCmd, resolveApiKey, type ResolvedProvider } from "./secrets.ts";
 import { brosDir, readConfig, writeConfig, saveProviderSettings, setLastUsedProvider, lifetimeUsage, securityMode } from "./config.ts";
 import { formatCost } from "./pricing.ts";
 import { VERSION } from "./update.ts";
@@ -98,9 +98,16 @@ export async function runWebMode(state: WebModeState): Promise<void> {
     })(),
   }),
   setMode: (mode: "act" | "plan") => { opts.mode = mode; },
-  setProvider: async (id: string) => {
+  setProvider: async (id: string, model?: string) => {
     try {
-      provider = resolveProvider({ providerId: id });
+      // Switching model must not clobber the stored model for a different provider:
+      // only persist `model` when it's given, and only for this provider.
+      const m = model?.trim();
+      if (m) {
+        const prev = readConfig().providers[id]?.settings ?? {};
+        if (prev.model !== m) saveProviderSettings(id, { ...prev, model: m }, { setLastUsed: false });
+      }
+      provider = resolveProvider({ providerId: id, model: m || undefined });
       session.provider = provider;
       syncContextWindow(opts, provider);
       setLastUsedProvider(id);
@@ -130,19 +137,27 @@ export async function runWebMode(state: WebModeState): Promise<void> {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   },
-  listProviderModels: async (baseUrl: string, apiKey?: string) => {
-    const models = await fetchModelList(baseUrl, apiKey);
-    if (models.length) {
-      // Persist the fetched list on the provider the base URL belongs to (or the
-      // active one) so /api/state — and the dashboard dropdown — keeps it across
-      // refreshes instead of dropping it once the fetch response returns.
+  listProviderModels: async (baseUrl: string, apiKey?: string, providerId?: string) => {
+    // Prefer the explicit provider (the model picker passes it); fall back to a
+    // baseUrl match in saved config, then the active provider.
+    let id: string | undefined = providerId && getProvider(providerId) ? providerId : undefined;
+    if (!id) {
       try {
         const cfg = readConfig();
-        const id = Object.keys(cfg.providers).find((pid) => cfg.providers[pid]?.settings?.baseUrl?.replace(/\/+$/, "") === baseUrl.replace(/\/+$/, "")) ?? provider.def.id;
-        if (getProvider(id)) {
-          const prev = cfg.providers[id]?.settings ?? {};
-          saveProviderSettings(id, { ...prev, models }, { setLastUsed: false });
-        }
+        id = Object.keys(cfg.providers).find((pid) => cfg.providers[pid]?.settings?.baseUrl?.replace(/\/+$/, "") === baseUrl.replace(/\/+$/, ""));
+      } catch {}
+    }
+    id ??= provider.def.id;
+    // The client often has no key on hand (stored keys never leave the server).
+    // Resolve the provider's own key so keyed endpoints can actually be listed.
+    const key = apiKey?.trim() || (id ? resolveApiKey(id, readConfig().providers[id]?.settings ?? {}).apiKey : undefined);
+    const models = await fetchModelList(baseUrl, key);
+    if (models.length) {
+      // Persist the fetched list so /api/state — and the dashboard dropdown — keeps
+      // it across refreshes instead of dropping it once the fetch response returns.
+      try {
+        const prev = readConfig().providers[id]?.settings ?? {};
+        saveProviderSettings(id, { ...prev, models }, { setLastUsed: false });
       } catch {}
     }
     return models.length ? { models } : { models, error: "no models found — check base URL and key" };
