@@ -9,7 +9,7 @@ Use the `animate_motion` tool whenever the user asks to generate an animation, m
 
 ## 1. Template Selection Strategy
 
-Always prefer a **built-in template** over `custom` when the request fits one of the four presets:
+Always prefer a **built-in template** over `custom` when the request fits one of the five presets:
 
 1. **`bouncing_ball`**
    - **Use for:** Physics demonstrations, bouncing objects, squash-and-stretch examples, playful loading/intro loops.
@@ -27,7 +27,12 @@ Always prefer a **built-in template** over `custom` when the request fits one of
    - **Use for:** Feature callouts, notification badges, product stat cards, UI pop-in demos.
    - **Key props (`card`):** `badge`, `title` (required), `body`, `metric`, `accentColor`, `backgroundColor`, `durationSeconds` (default `2.5`).
 
-5. **`custom`**
+5. **`ticking_clock`**
+   - **Use for:** A pendulum wall clock ticking in real time — analog dial with a springy stepping second hand, swinging pendulum, flipping escapement, and a digital readout. Default output is silent (video only); there is no audio track.
+   - **Key props (`clock`):** `durationSeconds` (default `10`, 2–60), `startTime` (`"HH:MM:SS"`, default `"10:10:30"`), `tickDurationSeconds` (default `0.18`), `swingDegrees` (default `15`), `showDigital` (default `true`), `accentColor`, `faceColor`, `backgroundColor`.
+   - **Note:** the clock is portrait (480×640 dial). For vertical output use `width: 720, height: 1080`; for landscape keep the default `800x450` — the clock is centered and scaled to fit.
+
+6. **`custom`**
    - **Use for:** Custom vector illustrations, multi-step diagrams, waveforms, or bespoke motion graphics not covered above.
    - **Strict Rules for `custom.html`:**
      - Must be a complete, self-contained HTML document with zero external network requests (no CDN scripts/fonts).

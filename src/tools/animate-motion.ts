@@ -1,6 +1,6 @@
 // animate_motion: render deterministic 2D/SVG motion graphics into MP4 / WebM /
-// GIF. Four built-in templates (bouncing_ball, kinetic_text, chart_reveal,
-// spring_card) plus a custom frame-stepped HTML/SVG fallback.
+// GIF. Five built-in templates (bouncing_ball, kinetic_text, chart_reveal,
+// spring_card, ticking_clock) plus a custom frame-stepped HTML/SVG fallback.
 //
 // How it works: each template builds a self-contained HTML page that exposes
 // window.__TOTAL_DURATION__ and window.__renderAt(tSeconds). The page is
@@ -66,9 +66,24 @@ export interface CustomSceneProps {
   html: string;
 }
 
+export interface TickingClockProps {
+  durationSeconds?: number;
+  /** Wall-clock time shown at t=0, "HH:MM:SS" (24h). Defaults to a fixed 10:10:30. */
+  startTime?: string;
+  /** Seconds the second hand takes to spring to its next tick (default 0.18). */
+  tickDurationSeconds?: number;
+  /** Pendulum swing amplitude in degrees (default 15). */
+  swingDegrees?: number;
+  /** Show a digital HH:MM:SS readout under the clock (default true). */
+  showDigital?: boolean;
+  accentColor?: string;
+  faceColor?: string;
+  backgroundColor?: string;
+}
+
 export interface AnimateMotionInput {
   outputPath: string;
-  template?: "bouncing_ball" | "kinetic_text" | "chart_reveal" | "spring_card" | "custom";
+  template?: "bouncing_ball" | "kinetic_text" | "chart_reveal" | "spring_card" | "ticking_clock" | "custom";
   width?: number;
   height?: number;
   fps?: number;
@@ -77,6 +92,7 @@ export interface AnimateMotionInput {
   text?: KineticTextProps;
   chart?: ChartRevealProps;
   card?: SpringCardProps;
+  clock?: TickingClockProps;
   custom?: CustomSceneProps;
 }
 
@@ -95,7 +111,7 @@ export interface AnimateMotionResult {
 export const animateMotionToolDefinition = {
   name: "animate_motion",
   description:
-    "Render deterministic 2D/SVG motion graphics animations using built-in templates (bouncing_ball, kinetic_text, chart_reveal, spring_card) or a custom frame-stepped HTML/SVG scene into MP4, WebM, or GIF.",
+    "Render deterministic 2D/SVG motion graphics animations using built-in templates (bouncing_ball, kinetic_text, chart_reveal, spring_card, ticking_clock) or a custom frame-stepped HTML/SVG scene into MP4, WebM, or GIF.",
   parameters: {
     type: "object",
     properties: {
@@ -105,7 +121,7 @@ export const animateMotionToolDefinition = {
       },
       template: {
         type: "string",
-        enum: ["bouncing_ball", "kinetic_text", "chart_reveal", "spring_card", "custom"],
+        enum: ["bouncing_ball", "kinetic_text", "chart_reveal", "spring_card", "ticking_clock", "custom"],
         description: "Motion template preset or 'custom' HTML/SVG scene.",
       },
       width: { type: "number", description: "Width in pixels (default 800)." },
@@ -190,6 +206,20 @@ export const animateMotionToolDefinition = {
           },
         },
         required: ["html"],
+      },
+      clock: {
+        type: "object",
+        description: "Props for template='ticking_clock'.",
+        properties: {
+          durationSeconds: { type: "number", description: "Clip length in seconds (default 10, min 2, max 60)." },
+          startTime: { type: "string", description: 'Wall time shown at t=0 as "HH:MM:SS" (default "10:10:30").' },
+          tickDurationSeconds: { type: "number", description: "How long the second hand springs to its next tick (default 0.18)." },
+          swingDegrees: { type: "number", description: "Pendulum swing amplitude in degrees (default 15)." },
+          showDigital: { type: "boolean", description: "Show a digital HH:MM:SS readout under the clock (default true)." },
+          accentColor: { type: "string", description: "Second-hand / accent color (default '#c8402e')." },
+          faceColor: { type: "string", description: "Dial face color (default '#f6ead2')." },
+          backgroundColor: { type: "string", description: "Backdrop color (default '#14100c')." },
+        },
       },
     },
     required: ["outputPath"],
@@ -526,6 +556,191 @@ function buildSpringCardHtml(width: number, height: number, raw: SpringCardProps
 </html>`;
 }
 
+function buildTickingClockHtml(width: number, height: number, raw: TickingClockProps = {}): string {
+  const duration = Math.max(2, Math.min(60, raw.durationSeconds ?? 10));
+  const startTime = raw.startTime ?? "10:10:30";
+  const tickDur = Math.max(0.05, Math.min(0.6, raw.tickDurationSeconds ?? 0.18));
+  const swing = Math.max(4, Math.min(28, raw.swingDegrees ?? 15));
+  const showDigital = raw.showDigital ?? true;
+  const accent = raw.accentColor ?? "#c8402e";
+  const face = raw.faceColor ?? "#f6ead2";
+  const bg = raw.backgroundColor ?? "#14100c";
+  // Dial stays a fixed 480x640 viewBox; the SVG is centered and scaled to fit.
+  const scale = Math.min(width / 520, height / 700);
+  const svgW = Math.round(480 * scale), svgH = Math.round(640 * scale);
+  const offX = Math.round((width - svgW) / 2), offY = Math.round((height - svgH) / 2);
+
+  return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; background: ${bg}; overflow: hidden; }
+    .stage { position: absolute; left: ${offX}px; top: ${offY}px; width: ${svgW}px; height: ${svgH}px; }
+    svg { display: block; width: ${svgW}px; height: ${svgH}px; }
+    .digital {
+      position: absolute; left: 50%; top: ${offY + svgH + 14}px; transform: translateX(-50%);
+      font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: 700;
+      font-size: ${Math.round(Math.min(width * 0.045, 34))}px; letter-spacing: 0.06em;
+      color: #f6ead2; background: rgba(0,0,0,0.35); border: 1px solid rgba(224,170,74,0.35);
+      border-radius: 12px; padding: 8px 20px; white-space: nowrap;
+      text-shadow: 0 0 14px rgba(245,201,107,0.45);
+    }
+    .digital .sec { color: #f5c96b; }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <svg viewBox="0 0 480 640" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="faceGrad" cx="50%" cy="42%" r="72%">
+          <stop offset="0%" stop-color="#fdf6e3" />
+          <stop offset="70%" stop-color="${escapeHtml(face)}" />
+          <stop offset="100%" stop-color="#e6d3a8" />
+        </radialGradient>
+        <linearGradient id="woodGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#8a5426" />
+          <stop offset="45%" stop-color="#6b3d18" />
+          <stop offset="100%" stop-color="#4a2810" />
+        </linearGradient>
+        <linearGradient id="woodGrad2" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7d4c22" />
+          <stop offset="100%" stop-color="#4c2a10" />
+        </linearGradient>
+        <radialGradient id="bobGrad" cx="38%" cy="32%" r="80%">
+          <stop offset="0%" stop-color="#ffe9a8" />
+          <stop offset="45%" stop-color="#d99a2e" />
+          <stop offset="100%" stop-color="#8a5a12" />
+        </radialGradient>
+        <clipPath id="caseClip"><rect x="122" y="356" width="236" height="252" rx="26" /></clipPath>
+      </defs>
+
+      <rect x="228" y="6" width="24" height="26" rx="8" fill="url(#woodGrad)" />
+      <circle cx="240" cy="14" r="6" fill="#2c1a0a" />
+
+      <circle cx="240" cy="240" r="208" fill="url(#woodGrad)" />
+      <circle cx="240" cy="240" r="208" fill="none" stroke="#2c1a0a" stroke-width="3" opacity="0.55" />
+      <circle cx="240" cy="240" r="192" fill="url(#faceGrad)" stroke="#b98d4a" stroke-width="2" />
+
+      <g id="ticks"></g>
+      <g id="numerals" font-family="Georgia, serif" font-weight="700" fill="#2a1c0e" text-anchor="middle"></g>
+      <text x="240" y="178" text-anchor="middle" font-family="Georgia, serif" font-size="21" letter-spacing="4" fill="#6b4a1e">TICK &#183; TOCK</text>
+
+      <g id="hourHand"><path d="M240 240 L232 268 L234 158 Q240 148 246 158 L248 268 Z" fill="#2a1c0e" /></g>
+      <g id="minuteHand"><path d="M240 240 L234 264 L236 112 Q240 102 244 112 L246 264 Z" fill="#2a1c0e" /></g>
+      <g id="secondHand">
+        <line x1="240" y1="272" x2="240" y2="72" stroke="${escapeHtml(accent)}" stroke-width="3.5" stroke-linecap="round" />
+        <circle cx="240" cy="276" r="11" fill="none" stroke="${escapeHtml(accent)}" stroke-width="3" />
+        <circle cx="240" cy="240" r="4.5" fill="${escapeHtml(accent)}" />
+      </g>
+      <circle cx="240" cy="240" r="13" fill="url(#bobGrad)" stroke="#6b4210" stroke-width="2" />
+      <circle cx="240" cy="240" r="4" fill="#4a2810" />
+
+      <rect x="112" y="346" width="256" height="272" rx="30" fill="url(#woodGrad2)" />
+      <rect x="122" y="356" width="236" height="252" rx="26" fill="#1c130a" />
+      <g clip-path="url(#caseClip)">
+        <rect x="122" y="356" width="236" height="252" fill="#241708" opacity="0.55" />
+        <g id="pendulum">
+          <line x1="240" y1="368" x2="240" y2="520" stroke="#c9a35a" stroke-width="5" stroke-linecap="round" />
+          <circle cx="240" cy="522" r="30" fill="url(#bobGrad)" stroke="#6b4210" stroke-width="2" />
+          <ellipse cx="229" cy="510" rx="9" ry="6" fill="rgba(255,255,255,0.5)" transform="rotate(-30 229 510)" />
+        </g>
+        <g id="escapement">
+          <circle cx="240" cy="368" r="16" fill="none" stroke="#d9b25c" stroke-width="4" />
+          <circle cx="240" cy="368" r="4" fill="#d9b25c" />
+          <line x1="240" y1="352" x2="240" y2="384" stroke="#d9b25c" stroke-width="3" />
+          <line x1="224" y1="368" x2="256" y2="368" stroke="#d9b25c" stroke-width="3" />
+        </g>
+      </g>
+      <rect x="122" y="356" width="236" height="252" rx="26" fill="none" stroke="#3a2310" stroke-width="2" />
+      <rect x="112" y="346" width="256" height="272" rx="30" fill="none" stroke="#2c1a0a" stroke-width="2" opacity="0.6" />
+    </svg>
+  </div>
+  ${showDigital ? `<div class="digital" id="digital">--:--:<span class="sec" id="dSecs">--</span></div>` : ""}
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const CX = 240, CY = 240;
+    const ticksG = document.getElementById("ticks");
+    const numsG = document.getElementById("numerals");
+    for (let i = 0; i < 60; i++) {
+      const a = (i * 6 * Math.PI) / 180, hour = i % 5 === 0;
+      const r1 = hour ? 168 : 178, r2 = 186;
+      const ln = document.createElementNS(NS, "line");
+      ln.setAttribute("x1", (CX + r1 * Math.sin(a)).toFixed(2));
+      ln.setAttribute("y1", (CY - r1 * Math.cos(a)).toFixed(2));
+      ln.setAttribute("x2", (CX + r2 * Math.sin(a)).toFixed(2));
+      ln.setAttribute("y2", (CY - r2 * Math.cos(a)).toFixed(2));
+      ln.setAttribute("stroke", "#2a1c0e");
+      ln.setAttribute("stroke-width", hour ? 5 : 2);
+      ln.setAttribute("stroke-linecap", "round");
+      ticksG.appendChild(ln);
+    }
+    for (let n = 1; n <= 12; n++) {
+      const a = (n * 30 * Math.PI) / 180;
+      const t = document.createElementNS(NS, "text");
+      t.setAttribute("x", (CX + 138 * Math.sin(a)).toFixed(2));
+      t.setAttribute("y", (CY - 138 * Math.cos(a) + 9).toFixed(2));
+      t.setAttribute("font-size", "30");
+      t.textContent = n;
+      numsG.appendChild(t);
+    }
+
+    const startParts = ${JSON.stringify(startTime)}.split(":").map(Number);
+    const startSec = ((startParts[0] || 10) % 24) * 3600 + (startParts[1] || 10) * 60 + (startParts[2] || 30);
+    const TICK_DUR = ${tickDur};
+    const SWING = ${swing};
+    const hourHand = document.getElementById("hourHand");
+    const minuteHand = document.getElementById("minuteHand");
+    const secondHand = document.getElementById("secondHand");
+    const pendulum = document.getElementById("pendulum");
+    const escapement = document.getElementById("escapement");
+    const digital = document.getElementById("digital");
+    const dSecs = document.getElementById("dSecs");
+
+    // Damped-spring step for the second hand: closed form, so __renderAt stays
+    // deterministic and frame-rate independent. Overshoots once, then settles.
+    function springStep(phase) {
+      if (phase <= 0) return 0;
+      if (phase >= 1) return 1;
+      const zeta = 0.45, omega = 26;
+      const wd = omega * Math.sqrt(1 - zeta * zeta);
+      return 1 - Math.exp(-zeta * omega * phase) * (Math.cos(wd * phase) + (zeta * omega / wd) * Math.sin(wd * phase));
+    }
+
+    window.__TOTAL_DURATION__ = ${duration};
+    window.__renderAt = (t) => {
+      const total = startSec + t;
+      const secs = total % 60, mins = (Math.floor(total / 60) % 60) + secs / 60;
+      const hours = Math.floor(total / 3600) % 12 + mins / 60;
+
+      hourHand.setAttribute("transform", \`rotate(\${(hours * 30).toFixed(4)} \${CX} \${CY})\`);
+      minuteHand.setAttribute("transform", \`rotate(\${(mins * 6).toFixed(4)} \${CX} \${CY})\`);
+
+      // Second hand: steps once per second with a springy overshoot.
+      const wholeSec = Math.floor(secs);
+      const phase = (secs - wholeSec) / TICK_DUR;
+      const angle = (wholeSec - 1 + springStep(phase)) * 6;
+      secondHand.setAttribute("transform", \`rotate(\${angle.toFixed(4)} \${CX} \${CY})\`);
+
+      // Pendulum: 2-second period, one full swing per tick.
+      pendulum.setAttribute("transform", \`rotate(\${(SWING * Math.sin(Math.PI * t)).toFixed(4)} 240 368)\`);
+
+      // Escapement flips 18° each tick, alternating sides.
+      escapement.setAttribute("transform", \`rotate(\${(wholeSec * 18).toFixed(1)} 240 368)\`);
+
+      if (digital) {
+        const pad = (n) => String(n).padStart(2, "0");
+        const hh = Math.floor(total / 3600) % 24, mm = Math.floor(total / 60) % 60;
+        digital.firstChild.textContent = pad(hh) + ":" + pad(mm) + ":";
+        if (dSecs) dSecs.textContent = pad(wholeSec);
+      }
+    };
+    window.__renderAt(0);
+  </script>
+</body>
+</html>`;
+}
+
 class MinimalCDPClient {
   private ws: WebSocket;
   private nextId = 1;
@@ -659,6 +874,9 @@ export async function runAnimateMotion(
       if (!input.card?.title) throw new Error("spring_card requires card.title.");
       transparentBg = input.card.backgroundColor === "transparent";
       html = buildSpringCardHtml(width, height, input.card);
+      break;
+    case "ticking_clock":
+      html = buildTickingClockHtml(width, height, input.clock);
       break;
     case "custom":
       html = input.custom?.html ?? "";
@@ -818,7 +1036,7 @@ export const ANIMATE_MOTION_TOOLS: ToolDef[] = [
     name: "animate_motion",
     group: "media",
     description:
-      "Render a deterministic 2D/SVG motion-graphics clip (MP4/WebM/GIF) from a built-in template — bouncing_ball, kinetic_text, chart_reveal, spring_card — or a custom frame-stepped HTML/SVG scene (window.__renderAt(t) + window.__TOTAL_DURATION__). Requires a Chromium binary and ffmpeg. Output is written inside the workspace; takes ~10-60s.",
+      "Render a deterministic 2D/SVG motion-graphics clip (MP4/WebM/GIF) from a built-in template — bouncing_ball, kinetic_text, chart_reveal, spring_card, ticking_clock — or a custom frame-stepped HTML/SVG scene (window.__renderAt(t) + window.__TOTAL_DURATION__). Requires a Chromium binary and ffmpeg. Output is written inside the workspace; takes ~10-60s.",
     parameters: animateMotionToolDefinition.parameters,
     async execute(args: any, ctx: { cwd: string; signal?: AbortSignal }): Promise<{ ok: boolean; output: string }> {
       if (!args?.outputPath) return { ok: false, output: "animate_motion requires outputPath" };

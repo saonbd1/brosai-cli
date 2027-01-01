@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [Unreleased]
+
+### Added
+
+- feat(animate_motion): new `ticking_clock` template — pendulum wall clock with a springy stepping second hand, swinging pendulum, flipping escapement, and digital readout (props via `clock`)
+
+
 ## [v0.6.80] — 2027-01-01
 
 ### Added
