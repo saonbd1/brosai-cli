@@ -30,6 +30,9 @@ export interface ProviderSettings {
   fastModel?: string;
   /** Model context window in tokens; overrides the built-in guess for compaction thresholds. */
   contextWindow?: number;
+  /** Last model list fetched from the provider's /models endpoint, kept so the
+   *  dashboard can repopulate its model dropdown without refetching. */
+  models?: string[];
 }
 
 export interface BrosConfig {

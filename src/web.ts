@@ -48,7 +48,7 @@ export interface McpServerInfo {
 export interface WebState {
   mode: "act" | "plan";
   provider: { id: string; name: string; model: string };
-  providers: { id: string; name: string; model?: string; baseUrl?: string; active: boolean; configured: boolean; keyRequired: boolean }[];
+  providers: { id: string; name: string; model?: string; models?: string[]; baseUrl?: string; active: boolean; configured: boolean; keyRequired: boolean }[];
   mcp: McpServerInfo[];
   cwd?: string;
   sessionFile?: string | null;

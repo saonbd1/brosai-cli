@@ -724,7 +724,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     const EMPTY_HTML=empty.innerHTML;
     const hideEmpty=()=>{const e=$('empty');if(e)e.classList.add('hidden')};
     const showEmpty=()=>{messages.innerHTML='';const em=document.createElement('div');em.className='empty';em.id='empty';em.innerHTML=EMPTY_HTML;messages.appendChild(em)};
-    let curAbort=null,activity=[],todos=[],usage={input:0,output:0,cost:null},pendingImages=0,ctx=null,providers=[],homeAccount=null,homeQuota=null;
+    let curAbort=null,activity=[],todos=[],usage={input:0,output:0,cost:null},pendingImages=0,ctx=null,providers=[],homeAccount=null,homeQuota=null,modelLists={};
     const accountHomeEnabled=document.body.dataset.homeDashboard==='true';
     const promptHistory=[];let promptHistoryIndex=0,promptDraft='',tabCycle=null;
     let skills=[],currentFile=null,sessions=[],previewFile=null,actExpanded=false;
@@ -757,7 +757,10 @@ export const DASHBOARD_HTML = `<!doctype html>
         homeAccount=s.user||null;homeQuota=s.quota||null;renderAccountHome();
         $('connection').style.background='var(--accent-hi)';
         providers=s.providers||[];
-        {const sel=$('pProvider'),cur=sel.value;sel.innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}">\${esc(p.name)}\${p.keyRequired&&!p.configured?' (key missing)':''}</option>\`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;}
+        // Cache each provider's available models so refreshes never wipe the model dropdown.
+        // Repopulate the datalist too (never the model field itself, so unsaved typing survives).
+        for(const p of providers)if(Array.isArray(p.models)&&p.models.length){modelLists[p.id]=p.models;if($('pProvider').value===p.id)renderModelList(p.id,p.models)}
+        {const sel=$('pProvider'),cur=sel.value;sel.innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}">\${esc(p.name)}\${p.keyRequired&&!p.configured?' (key missing)':''}</option>\`).join('');if([...sel.options].some(o=>o.value===cur))sel.value=cur;else if(providers.some(p=>p.active))sel.value=(providers.find(p=>p.active)||{}).id||sel.value;}
         $('provider').innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}" \${p.active?'selected':''}>\${esc(p.name)}\${p.model?' · '+esc(p.model):''}\${p.keyRequired&&!p.configured?' (key missing)':''}</option>\`).join('');
         const act=providers.find(p=>p.active)||{};
         setText('modelPill',act.model||act.name||'model');
@@ -1313,7 +1316,8 @@ export const DASHBOARD_HTML = `<!doctype html>
       $('mMsg').textContent=r.error||(r.ok?'Connected: '+name:'')||'Connected';if(r.ok)$('mCfg').value='';getState()};
     $('mcpPageList').addEventListener('click',async e=>{const ms=window._mcpMs||[];const tg=e.target.closest('[data-tg]');if(tg){const name=ms[Number(tg.dataset.tg)]?.name;if(name){await api('/api/mcp/toggle',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}return}const b=e.target.closest('[data-rm]');if(!b)return;const name=ms[Number(b.dataset.rm)]?.name;if(name){await api('/api/mcp/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});getState()}});
     /* provider settings */
-    const fillProv=()=>{const id=$('pProvider').value,p=providers.find(x=>x.id===id);$('pName').value=p?.name||'';$('pUrl').value=p?.baseUrl||'';$('pModel').value=p?.model||'';$('pMsg').textContent=''};
+    const renderModelList=(id,models)=>{const list=[...(models||modelLists[id]||[])];const cur=$('pModel').value.trim();if(cur&&!list.includes(cur))list.unshift(cur);$('pModelList').innerHTML=list.map(m=>\`<option value="\${esc(m)}">\`).join('')};
+    const fillProv=()=>{const id=$('pProvider').value,p=providers.find(x=>x.id===id);$('pName').value=p?.name||'';$('pUrl').value=p?.baseUrl||'';$('pModel').value=p?.model||'';$('pMsg').textContent='';renderModelList(id,p?.models)};
     const openProv=()=>{closeSheets();$('provDrawer').classList.remove('hidden');fillProv()};
     $('modelPillBtn').onclick=openProv;
     $('provClose').onclick=()=>$('provDrawer').classList.add('hidden');
@@ -1328,7 +1332,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     $('homeSignOut').onclick=()=>$('signOut').click();
     $('homeSessions').addEventListener('click',e=>{const b=e.target.closest('[data-home-file]');if(!b)return;leaveAccountHome();openSession(b.dataset.homeFile)});
     $('pProvider').onchange=fillProv;
-    $('pFetch').onclick=async()=>{const u=$('pUrl').value.trim(),k=$('pKey').value.trim();if(!u){$('pMsg').textContent='base URL required';return}$('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});$('pModelList').innerHTML=(r.models||[]).map(m=>\`<option value="\${esc(m)}">\`).join('');$('pMsg').textContent=r.error||(r.models?.length?r.models.length+' models':'none found')};
+    $('pFetch').onclick=async()=>{const u=$('pUrl').value.trim(),k=$('pKey').value.trim(),id=$('pProvider').value;if(!u){$('pMsg').textContent='base URL required';return}$('pMsg').textContent='fetching…';const r=await api('/api/provider/models',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({baseUrl:u,apiKey:k||undefined})});if(r.models?.length){modelLists[id]=r.models;renderModelList(id,r.models)}else $('pMsg').textContent=r.error||'none found';if(!r.error&&r.models?.length)$('pMsg').textContent=r.models.length+' models'};
     $('pSave').onclick=async()=>{const body={id:$('pProvider').value,name:$('pName').value.trim(),baseUrl:$('pUrl').value.trim(),model:$('pModel').value.trim()};const k=$('pKey').value.trim();if(k)body.apiKey=k;const r=await api('/api/provider/configure',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});$('pMsg').textContent=r.error||'saved';if(!r.error){$('provDrawer').classList.add('hidden');getState()}};
     /* rail actions */
     async function doCompact(){$('compactRail').disabled=true;const d=await api('/api/compact',{method:'POST'});$('compactRail').disabled=false;if(d.error){addError(d.error)}else{addNote('context compacted: '+d.before+' → '+d.after+' messages');getState()}};

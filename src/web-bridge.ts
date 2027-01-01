@@ -68,7 +68,10 @@ export async function runWebMode(state: WebModeState): Promise<void> {
       const active = d.id === provider.def.id;
       const configured = active || isProviderConfigured(d.id, s);
       const baseUrl = s?.baseUrl ?? (active ? provider.baseUrl : d.baseUrl);
-      return { id: d.id, name: s?.name ?? d.name, model: s?.model ?? d.models[0], baseUrl: safeProviderBaseUrl(baseUrl), active, configured, keyRequired: !d.noKey };
+      // Available models: the last fetched list (persisted in config) wins over the
+      // built-in defaults, so the dashboard dropdown survives page/state refreshes.
+      const models = Array.isArray(s?.models) && s.models.length ? s.models : d.models;
+      return { id: d.id, name: s?.name ?? d.name, model: s?.model ?? d.models[0], models, baseUrl: safeProviderBaseUrl(baseUrl), active, configured, keyRequired: !d.noKey };
     }),
     mcp: Object.entries(listMcpServers()).map(([name, s]) => {
       const defs = (session.mcpDefs ?? []).filter((d) => d.mcpServer === name);
@@ -129,6 +132,19 @@ export async function runWebMode(state: WebModeState): Promise<void> {
   },
   listProviderModels: async (baseUrl: string, apiKey?: string) => {
     const models = await fetchModelList(baseUrl, apiKey);
+    if (models.length) {
+      // Persist the fetched list on the provider the base URL belongs to (or the
+      // active one) so /api/state — and the dashboard dropdown — keeps it across
+      // refreshes instead of dropping it once the fetch response returns.
+      try {
+        const cfg = readConfig();
+        const id = Object.keys(cfg.providers).find((pid) => cfg.providers[pid]?.settings?.baseUrl?.replace(/\/+$/, "") === baseUrl.replace(/\/+$/, "")) ?? provider.def.id;
+        if (getProvider(id)) {
+          const prev = cfg.providers[id]?.settings ?? {};
+          saveProviderSettings(id, { ...prev, models }, { setLastUsed: false });
+        }
+      } catch {}
+    }
     return models.length ? { models } : { models, error: "no models found — check base URL and key" };
   },
   addMcp: async (input: any) => {
