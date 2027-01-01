@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.83] — 2027-01-02
+
+### Added
+
+- feat: MiniMax H3 video generation page on the web dashboard
+
+
 ## [v0.6.82] — 2027-01-01
 
 ### Added
