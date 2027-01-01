@@ -407,6 +407,36 @@ export const DASHBOARD_HTML = `<!doctype html>
       .fitem .fd{opacity:1}
       .files-prev-meta{display:none}
     }
+    /* video generation page — chat column + preview pane, like Files */
+    .video-page-card{width:min(1440px,97vw);height:92vh;height:92dvh}
+    .video-wrap{display:flex;flex:1;min-height:0}
+    .video-chat{flex:0 0 420px;max-width:46%;min-width:300px;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
+    .video-chat-log{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:0}
+    .video-msg{max-width:92%;padding:9px 12px;border-radius:11px;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+    .video-msg.user{align-self:flex-end;background:var(--accent-soft);border:1px solid var(--line2);color:var(--text)}
+    .video-msg.ai{align-self:flex-start;background:#101a2e;border:1px solid var(--line2);color:var(--text)}
+    .video-msg .vmeta{display:block;margin-top:5px;font-size:10.5px;color:var(--dim);font-family:var(--mono)}
+    .video-msg.prompt-msg{font-family:var(--mono);font-size:11.5px;color:var(--fg2)}
+    .video-composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+    .video-composer textarea{flex:1;resize:none;height:42px;border:1px solid var(--line2);border-radius:9px;background:#0d1526;color:var(--text);padding:9px 11px;font:inherit;font-size:13px;outline:none}
+    .video-composer textarea:focus{border-color:var(--accent-hi);box-shadow:0 0 0 3px #22d3ee22}
+    .video-send{flex:0 0 auto;height:42px;padding:0 16px;border-radius:9px;border:1px solid var(--accent-hi);background:var(--accent-soft);color:var(--accent-hi);font-weight:600;cursor:pointer}
+    .video-send:disabled{opacity:.5;pointer-events:none}
+    .video-preview{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0}
+    .video-preview-body{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px;min-height:0}
+    .video-preview-body video{max-width:100%;max-height:calc(100% - 44px);border-radius:10px;border:1px solid var(--line);background:#000}
+    .video-meta{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;word-break:break-all}
+    .video-progress{display:flex;flex-direction:column;align-items:center;gap:12px;padding:30px 16px;text-align:center}
+    .video-spinner{width:34px;height:34px;border-radius:50%;border:3px solid var(--line2);border-top-color:var(--accent-hi);animation:spin 1s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .video-progress .vp-step{font-size:13px;color:var(--text)}
+    .video-progress .vp-note{font-size:11.5px;color:var(--dim);font-family:var(--mono)}
+    @media(max-width:820px){
+      .video-page-card{height:94dvh}
+      .video-wrap{flex-direction:column}
+      .video-chat{flex:0 0 42%;max-width:none;border-right:0;border-bottom:1px solid var(--line)}
+      .video-preview{flex:1 1 auto}
+    }
     .overlay{position:fixed;z-index:30;inset:0;background:#02061099;display:grid;place-items:center;padding:16px;backdrop-filter:blur(4px)}
     .overlay-card{width:min(860px,92vw);max-height:84vh;max-height:84dvh;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:12px;background:#0e1524;box-shadow:0 24px 60px #000c;animation:drawer-in .2s ease}
     .overlay-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line2);gap:10px}
@@ -548,6 +578,9 @@ export const DASHBOARD_HTML = `<!doctype html>
         </button>
         <button class="ib" id="filesToggle" title="Files & artifacts">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.4h7a2 2 0 0 1 2 2v7.6a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"></path></svg>
+        </button>
+        <button class="ib" id="videoToggle" title="Video generation (MiniMax H3)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="13" height="13" rx="2.5"></rect><path d="m16 10.5 5-3v9l-5-3"></path></svg>
         </button>
         <button class="ib" id="mcpToggle" title="MCP servers">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.6 20.4 8v8L12 20.4 3.6 16V8z"></path><path d="M12 12v8.4M3.6 8 12 12l8.4-4"></path></svg>
@@ -708,6 +741,36 @@ export const DASHBOARD_HTML = `<!doctype html>
           <label>Name</label><input id="mName" placeholder="auto">
           <label>Config</label><textarea id="mCfg" rows="4" placeholder='Paste the server config from its docs, e.g. {"command":"npx","args":["-y","@modelcontextprotocol/server-github"],"env":{"GITHUB_TOKEN":"…"}} or {"url":"https://…/mcp","headers":{…}} — or just a command like: npx -y @modelcontextprotocol/server-fetch'></textarea>
           <span></span><div><button class="icon-btn" id="mAdd">Connect</button> <span class="muted" id="mMsg"></span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="overlay hidden" id="videoPage">
+    <div class="overlay-card video-page-card">
+      <div class="overlay-head"><strong>Video generation</strong><span class="muted">MiniMax H3 · Colab T4</span>
+        <span style="flex:1"></span>
+        <span class="muted mono" id="videoServerState" title="H3 server status">server: ?</span>
+        <button class="icon-btn" id="videoServerStart">Start H3 server</button>
+        <button class="icon-btn" id="videoServerStop">Stop</button>
+        <button class="icon-btn" id="videoClose">Close</button>
+      </div>
+      <div class="video-wrap">
+        <div class="video-chat">
+          <div class="video-chat-log" id="videoLog"><div class="video-msg ai">Describe a video and hit Generate — MiniMax H3 renders it on the Colab T4. Paste a full H3 prompt (with a [0s-1.5s] timeline) if you want exact control. Renders take ~15–25 min; the page stays live while it works. Start the H3 server first, or just Generate — the pipeline starts it for you.</div></div>
+          <div class="video-composer">
+            <textarea id="videoIdea" rows="2" placeholder="e.g. a tiny robot watering plants on a rooftop garden at dawn" autocomplete="off"></textarea>
+            <button class="video-send" id="videoSend">Generate</button>
+          </div>
+        </div>
+        <div class="video-preview">
+          <div class="files-prev-head">
+            <span class="fp" id="videoPrevTitle">Preview</span>
+            <span class="files-prev-meta" id="videoPrevMeta"></span>
+            <span class="files-prev-actions">
+              <a class="files-dl-btn" id="videoDownload" href="#" download hidden>⬇ Download</a>
+            </span>
+          </div>
+          <div class="video-preview-body" id="videoPrevBody"><div class="files-empty">Your video will appear here once the render finishes.</div></div>
         </div>
       </div>
     </div>
@@ -1293,6 +1356,71 @@ export const DASHBOARD_HTML = `<!doctype html>
     });
     $('filesSearch').addEventListener('input',()=>{fileFilter=$('filesSearch').value;renderFiles()});
     $('filesRefresh').onclick=loadFiles;
+    /* ---------------- Video generation (MiniMax H3 on Colab) ---------------- */
+    let videoJobs=[],videoBusy=false,videoEs=null;
+    const videoLogEl=$('videoLog');
+    const addVideoMsg=(cls,text,meta)=>{const d=document.createElement('div');d.className='video-msg '+cls;d.textContent=text;if(meta){const m=document.createElement('span');m.className='vmeta';m.textContent=meta;d.appendChild(m)}videoLogEl.appendChild(d);videoLogEl.scrollTop=videoLogEl.scrollHeight;return d};
+    const videoStageLabel=s=>({queued:'Queued',enhancing:'Writing the H3 prompt',provisioning:'Starting Colab T4',installing:'Installing ComfyUI + H3 weights',rendering:'Rendering on T4',downloading:'Downloading the MP4',done:'Done',error:'Error'}[s]||s);
+    function renderVideoJob(j){
+      const body=$('videoPrevBody');
+      if(j.status==='done'&&j.file){
+        $('videoPrevTitle').textContent=j.file.split('/').pop();
+        $('videoPrevMeta').textContent='864×480 · 5.17s · 24fps · stereo audio';
+        const dl=$('videoDownload');dl.href='/api/file?path='+encodeURIComponent(j.file)+'&download=1';dl.hidden=false;
+        body.innerHTML=\`<video controls autoplay loop playsinline src="/api/file?path=\${encodeURIComponent(j.file)}"></video><div class="video-meta">Idea: \${esc(j.idea)}\${j.prompt?'<br><br>Prompt:<br>'+esc(j.prompt.slice(0,1200)):''}</div>\`;
+      }else if(j.status==='error'){
+        $('videoPrevTitle').textContent='Render failed';
+        $('videoPrevMeta').textContent='';
+        $('videoDownload').hidden=true;
+        body.innerHTML=\`<div class="video-progress"><div class="vp-step" style="color:var(--red)">✕ \${esc(j.error||'unknown error')}</div><div class="vp-note">Check the Colab session / tunnel, then try again.</div></div>\`;
+      }else{
+        $('videoPrevTitle').textContent='Rendering…';
+        $('videoPrevMeta').textContent=j.session?('session: '+j.session):'';
+        $('videoDownload').hidden=true;
+        body.innerHTML=\`<div class="video-progress"><div class="video-spinner"></div><div class="vp-step">\${esc(videoStageLabel(j.status))}</div><div class="vp-note">\${esc(j.progress||'')}</div></div>\`;
+      }
+    }
+    function renderVideoJobs(){
+      videoBusy=videoJobs.some(j=>!['done','error'].includes(j.status));
+      $('videoSend').disabled=videoBusy;
+      const active=videoJobs.find(j=>!['done','error'].includes(j.status));
+      if(active)renderVideoJob(active);
+      else if(videoJobs[0])renderVideoJob(videoJobs[0]);
+    }
+    async function loadVideoJobs(){try{const r=await api('/api/video/jobs');if(!r.error)videoJobs=r.jobs||[]}catch{}renderVideoJobs()}
+    function connectVideoStream(){
+      if(videoEs)return;
+      videoEs=new EventSource('/api/video/stream');
+      videoEs.addEventListener('job',e=>{try{const j=JSON.parse(e.data);const i=videoJobs.findIndex(x=>x.id===j.id);if(i>=0)videoJobs[i]=j;else videoJobs.unshift(j);videoJobs.sort((a,b)=>b.startedAt-a.startedAt);renderVideoJobs()}catch{}});
+      videoEs.addEventListener('error',()=>{/* EventSource auto-reconnects */});
+    }
+    async function submitVideo(){
+      const idea=$('videoIdea').value.trim();if(!idea||videoBusy)return;
+      addVideoMsg('user',idea);
+      $('videoIdea').value='';
+      const r=await api('/api/video/generate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idea})});
+      if(r.error){addVideoMsg('ai','Could not start: '+r.error);return}
+      if(r.job&&!videoJobs.some(j=>j.id===r.job.id))videoJobs.unshift(r.job);
+      renderVideoJobs();
+    }
+    $('videoSend').onclick=submitVideo;
+    $('videoIdea').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submitVideo()}});
+    async function refreshVideoServer(){
+      try{const s=await api('/api/video/server');const el=$('videoServerState');
+        el.textContent='server: '+(s.running?'running':'stopped')+(s.session?' · '+s.session:'');
+        el.title=s.detail||'';
+        $('videoServerStart').disabled=!!s.running;$('videoServerStop').disabled=!s.running;
+      }catch{}
+    }
+    $('videoServerStart').onclick=async()=>{$('videoServerStart').disabled=true;$('videoServerState').textContent='server: starting…';const s=await api('/api/video/server/start',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});$('videoServerState').textContent='server: '+(s.running?'running':'failed');$('videoServerState').title=s.detail||'';if(!s.running)addVideoMsg('ai','Could not start the H3 server: '+(s.detail||'unknown error'));refreshVideoServer()};
+    $('videoServerStop').onclick=async()=>{const s=await api('/api/video/server/stop',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});refreshVideoServer()};
+    const openVideo=()=>{closeSheets();connectVideoStream();loadVideoJobs();refreshVideoServer();$('videoPage').classList.remove('hidden');setTimeout(()=>$('videoIdea').focus(),50)};
+    const closeVideo=()=>$('videoPage').classList.add('hidden');
+    $('videoToggle').onclick=openVideo;
+    $('videoClose').onclick=closeVideo;
+    $('videoPage').addEventListener('click',e=>{if(e.target===$('videoPage'))closeVideo()});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('videoPage').classList.contains('hidden'))closeVideo()});
+
     const clearPreview=()=>{fileCur=null;$('filesPrevPath').textContent='Select a file';$('filesPrevPath').title='';$('filesPrevMeta').textContent='';$('filesDownload').hidden=true;$('filesOpen').hidden=true;$('filesPrevBody').innerHTML='<div class="files-empty">Pick a file to preview — images and documents render here.</div>'};
     const openFiles=()=>{closeSheets();fileFilter='';$('filesSearch').value='';clearPreview();loadFiles();$('filesPage').classList.remove('hidden')};
     $('filesToggle').onclick=openFiles;

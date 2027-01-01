@@ -92,6 +92,12 @@ export interface WebControl {
   listSkills?(): { name: string; scope: string; description: string; chars: number }[];
   saveSkill?(input: { name: string; content: string; scope?: string }): Promise<{ ok: boolean; error?: string }>;
   removeSkill?(name: string): Promise<{ ok: boolean; error?: string }>;
+  /** MiniMax H3 video generation (Colab). See src/video.ts. */
+  videoJobs?(): import("./video.ts").VideoJob[];
+  startVideo?(idea: string): Promise<{ job?: import("./video.ts").VideoJob; error?: string }>;
+  videoServerStatus?(): Promise<import("./video.ts").H3ServerState>;
+  startVideoServer?(): Promise<import("./video.ts").H3ServerState>;
+  stopVideoServer?(): Promise<import("./video.ts").H3ServerState>;
 }
 
 export type WebEmit = (type: string, data: unknown) => void;
@@ -316,7 +322,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         const cwd = ctl?.getState?.().cwd;
         const root = cwd ? resolve(cwd) : "";
         const abs = rel && root ? resolve(root, rel) : "";
-        const inline: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".avif": "image/avif", ".html": "text/html", ".htm": "text/html" };
+        const inline: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp", ".svg": "image/svg+xml", ".pdf": "application/pdf", ".avif": "image/avif", ".html": "text/html", ".htm": "text/html", ".mp4": "video/mp4", ".webm": "video/webm" };
         const download = url.searchParams.get("download") === "1";
         const mime = inline[extname(abs).toLowerCase()] ?? (download ? "application/octet-stream" : undefined);
         const inside = abs && root && insideWorkspace(abs, root);
@@ -499,6 +505,38 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
       }
       if (req.method === "POST" && url.pathname === "/api/compact" && ctl?.compact) {
         return json(200, await ctl.compact());
+      }
+      if (req.method === "GET" && url.pathname === "/api/video/jobs" && ctl?.videoJobs) {
+        return json(200, { jobs: ctl.videoJobs() });
+      }
+      if (req.method === "POST" && url.pathname === "/api/video/generate" && ctl?.startVideo) {
+        const { idea } = await readBody();
+        if (!idea || typeof idea !== "string" || !idea.trim()) return json(400, { error: "idea required" });
+        return json(200, await ctl.startVideo(idea.trim().slice(0, 2000)));
+      }
+      if (req.method === "GET" && url.pathname === "/api/video/server" && ctl?.videoServerStatus) {
+        return json(200, await ctl.videoServerStatus());
+      }
+      if (req.method === "POST" && url.pathname === "/api/video/server/start" && ctl?.startVideoServer) {
+        return json(200, await ctl.startVideoServer());
+      }
+      if (req.method === "POST" && url.pathname === "/api/video/server/stop" && ctl?.stopVideoServer) {
+        return json(200, await ctl.stopVideoServer());
+      }
+      if (req.method === "GET" && url.pathname === "/api/video/stream") {
+        // SSE: replay current jobs, then push updates as the job progresses.
+        const { subscribeVideoJobs, listVideoJobs } = await import("./video.ts");
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+        });
+        const send = (j: unknown) => { try { res.write(`event: job\ndata: ${JSON.stringify(j)}\n\n`); } catch {} };
+        for (const j of listVideoJobs()) send(j);
+        const unsub = subscribeVideoJobs(send);
+        res.on("close", unsub);
+        return;
       }
       if (req.method === "POST" && url.pathname === "/api/todo/add" && ctl?.addTodo) {
         const { text } = await readBody();

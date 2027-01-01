@@ -17,6 +17,7 @@ import { isAllowlisted, isReadOnlyCommand, addAllowedCommand, removeAllowedComma
 import { cachedContextWindow, guessContextWindow, warmContextWindow } from "./modelctx.ts";
 import { runRuntimeTurn, sideProvider, PLAN_PROMPT, MCP_LAZY_MIN_TOOLS } from "./runtime.ts";
 import { listSkills, getSkill, saveSkill, removeSkill, readSkillFile, projectSkillsDir, globalSkillsDir } from "./skills.ts";
+import { startVideoJob, listVideoJobs, h3ServerStatus, startH3Server, stopH3Server } from "./video.ts";
 import type { AgentEvents } from "./agent.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
 import { connectMcpServers, listMcpServers, addMcpServer, removeMcpServer, setMcpServerDisabled } from "./mcp.ts";
@@ -201,6 +202,18 @@ export async function runWebMode(state: WebModeState): Promise<void> {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   },
+  videoJobs: () => listVideoJobs(),
+  startVideo: async (idea: string) => {
+    try {
+      const job = await startVideoJob(idea, { cwd: opts.cwd });
+      return { job };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  videoServerStatus: () => h3ServerStatus(),
+  startVideoServer: () => startH3Server(),
+  stopVideoServer: () => stopH3Server(),
   getDiff: async () => {
     try {
       const diff = await workspaceDiff(opts.cwd);
