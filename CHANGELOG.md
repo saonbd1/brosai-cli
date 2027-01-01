@@ -3,6 +3,17 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.81] — 2027-01-01
+
+### Fixed
+
+- fix: persist provider model lists in dashboard dropdowns
+
+### Changed
+
+- feat(animate_motion): add ticking_clock template
+
+
 ## [Unreleased]
 
 ### Added
