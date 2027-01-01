@@ -7,6 +7,7 @@ import { WEB_TOOLS } from "./web.ts";
 import { SESSION_TOOLS } from "./session-tools.ts";
 import { PATCH_TOOLS } from "./patch.ts";
 import { MCP_MANAGE_TOOLS } from "./mcp-manage.ts";
+import { ANIMATE_MOTION_TOOLS } from "./animate-motion.ts";
 import type { ToolContext, ToolDef, ToolResult } from "./types.ts";
 
 export type { TodoItem, ToolDef, ToolContext, ToolResult } from "./types.ts";
@@ -69,7 +70,7 @@ function makeLoadToolsDef(tools: ToolDef[]): ToolDef {
   };
 }
 
-export const TOOLS: ToolDef[] = [...FILE_TOOLS, ...WEB_TOOLS, ...SESSION_TOOLS, ...PATCH_TOOLS];
+export const TOOLS: ToolDef[] = [...FILE_TOOLS, ...WEB_TOOLS, ...SESSION_TOOLS, ...PATCH_TOOLS, ...ANIMATE_MOTION_TOOLS];
 TOOLS.push(makeLoadToolsDef(TOOLS));
 
 export function toolSpecs() {

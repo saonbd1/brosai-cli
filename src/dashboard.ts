@@ -343,9 +343,12 @@ export const DASHBOARD_HTML = `<!doctype html>
     .mcp-card-acts button:hover{background:#1a2440;border-color:#3c5080}
     .mcp-card-acts button:active{transform:translateY(1px)}
     .mcp-card-acts .danger-btn{margin-left:auto}
-    .files-page-card{width:min(1100px,96vw);height:88vh;height:88dvh}
+    /* files / artifacts browser — list is a resizable sidebar, preview gets the rest */
+    .files-page-card{width:min(1440px,97vw);height:92vh;height:92dvh}
     .files-wrap{display:flex;flex:1;min-height:0;gap:0}
-    .files-list{flex:0 0 300px;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+    .files-list{--files-list-w:300px;flex:0 0 var(--files-list-w);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:220px;max-width:560px}
+    .files-divider{flex:0 0 5px;margin:-2px 0;cursor:col-resize;background:transparent;touch-action:none;z-index:2}
+    .files-divider:hover,.files-divider.dragging{background:var(--accent-hi)}
     .files-search{padding:8px;border-bottom:1px solid var(--line)}
     .files-search input{width:100%;height:30px;border:1px solid var(--line2);border-radius:7px;background:#0d1526;color:var(--text);padding:0 9px;font-size:12px;outline:none;transition:border-color .15s,box-shadow .15s}
     .files-search input:focus{border-color:var(--accent-hi);box-shadow:0 0 0 3px #22d3ee22}
@@ -357,15 +360,36 @@ export const DASHBOARD_HTML = `<!doctype html>
     .fitem .fn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
     .fitem .fp{display:block;font-family:var(--mono);font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .fitem .fs{flex:0 0 auto;color:var(--dim);font-size:10.5px;font-family:var(--mono)}
-    .files-prev{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
-    .files-prev-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px}
-    .files-prev-head .fp{font-family:var(--mono);font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .files-prev-body{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column}
+    .fitem .fd{flex:0 0 auto;width:24px;height:24px;display:grid;place-items:center;border-radius:6px;color:var(--dim);opacity:0;text-decoration:none}
+    .fitem:hover .fd,.fitem:focus-within .fd,.fitem.on .fd{opacity:1}
+    .fitem .fd:hover{background:#1a2440;color:var(--text)}
+    .files-prev{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0}
+    .files-prev-head{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;min-width:0}
+    .files-prev-head .fp{font-family:var(--mono);font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+    .files-prev-meta{flex:0 0 auto;font-family:var(--mono);font-size:10.5px;color:var(--dim);white-space:nowrap}
+    .files-prev-actions{flex:0 0 auto;display:flex;gap:7px;margin-left:auto}
+    .files-dl-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--accent-hi);background:var(--accent-soft);color:var(--accent-hi);font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap;transition:background .15s,transform .15s}
+    .files-dl-btn:hover{background:#1e3560;color:#fff}
+    .files-dl-btn:active{transform:translateY(1px)}
+    .files-dl-btn:disabled{opacity:.5;pointer-events:none}
+    .files-open-btn{height:30px;padding:0 11px;border:1px solid var(--line2);border-radius:7px;background:#141d33;color:var(--fg2);font-size:12px;text-decoration:none;white-space:nowrap}
+    .files-open-btn:hover{background:#1a2440;border-color:#3c5080}
+    .files-prev-body{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;min-height:0}
     .files-prev-body img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;align-self:center;border:1px solid var(--line)}
-    .files-prev-body iframe{flex:1;width:100%;border:1px solid var(--line);border-radius:8px;background:#fff}
-    .files-prev-body .doc{background:#0d1526;border:1px solid var(--line);border-radius:9px;padding:16px 20px;font-size:15px;line-height:1.7;color:var(--text)}
-    .files-prev-body pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:12px;color:#c9d1d9}
+    .files-prev-body iframe{flex:1;width:100%;min-height:0;border:1px solid var(--line);border-radius:8px;background:#fff}
+    .files-prev-body .doc{background:#0d1526;border:1px solid var(--line);border-radius:9px;padding:18px 22px;font-size:15px;line-height:1.7;color:var(--text)}
+    .files-prev-body pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:12.5px;line-height:1.55;color:#c9d1d9}
     .files-empty{margin:auto;color:var(--dim);font-size:12.5px;text-align:center;padding:20px}
+    /* stacked layout on narrow screens: list on top, preview below */
+    @media(max-width:820px){
+      .files-page-card{height:94dvh}
+      .files-wrap{flex-direction:column}
+      .files-list{flex:0 0 38%;width:auto!important;border-right:0;border-bottom:1px solid var(--line);min-width:0;max-width:none}
+      .files-divider{display:none}
+      .files-prev{flex:1 1 auto}
+      .fitem .fd{opacity:1}
+      .files-prev-meta{display:none}
+    }
     .overlay{position:fixed;z-index:30;inset:0;background:#02061099;display:grid;place-items:center;padding:16px;backdrop-filter:blur(4px)}
     .overlay-card{width:min(860px,92vw);max-height:84vh;max-height:84dvh;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:12px;background:#0e1524;box-shadow:0 24px 60px #000c;animation:drawer-in .2s ease}
     .overlay-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line2);gap:10px}
@@ -627,12 +651,20 @@ export const DASHBOARD_HTML = `<!doctype html>
         <button class="icon-btn" id="filesPageClose">Close</button>
       </div>
       <div class="files-wrap">
-        <div class="files-list">
+        <div class="files-list" id="filesList">
           <div class="files-search"><input id="filesSearch" placeholder="Filter files…" autocomplete="off"></div>
           <div class="files-items" id="filesItems"></div>
         </div>
+        <div class="files-divider" id="filesDivider" role="separator" aria-orientation="vertical" aria-label="Resize file list" title="Drag to resize"></div>
         <div class="files-prev">
-          <div class="files-prev-head"><span class="fp" id="filesPrevPath">Select a file</span></div>
+          <div class="files-prev-head">
+            <span class="fp" id="filesPrevPath">Select a file</span>
+            <span class="files-prev-meta" id="filesPrevMeta"></span>
+            <span class="files-prev-actions">
+              <a class="files-dl-btn" id="filesDownload" href="#" download hidden>⬇ Download</a>
+              <a class="files-open-btn" id="filesOpen" href="#" target="_blank" rel="noopener" hidden>Open</a>
+            </span>
+          </div>
           <div class="files-prev-body" id="filesPrevBody"><div class="files-empty">Pick a file to preview — images and documents render here.</div></div>
         </div>
       </div>
@@ -1182,6 +1214,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     const fileDir=p=>{const i=p.lastIndexOf('/');return i<0?'':p.slice(0,i)};
     const MEDIA_EXT=new Set(['png','jpg','jpeg','gif','webp','bmp','svg','avif','ico','html','htm','pdf','md','markdown','txt','rtf','csv','doc','docx','xls','xlsx','ppt','pptx','odt','ods','odp']);
     const fileExt=p=>(p.split('.').pop()||'').toLowerCase();
+    const fmtDate=m=>{const d=new Date(m);return isNaN(d.getTime())?'':d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})};
     async function loadFiles(){
       const r=await api('/api/files');
       fileList=(r.files||[]).filter(f=>MEDIA_EXT.has(fileExt(f.p)));
@@ -1192,38 +1225,58 @@ export const DASHBOARD_HTML = `<!doctype html>
       const q=fileFilter.trim().toLowerCase();
       const items=$('filesItems');
       const shown=fileList.filter(f=>!q||f.p.toLowerCase().includes(q));
-      items.innerHTML=shown.length?shown.map((f,i)=>\`<div class="fitem\${fileCur===f.p?' on':''}" data-p="\${esc(f.p)}"><span class="fi">\${esc(fileKind(f))}</span><span class="fn"><span class="fp">\${esc(fileDir(f.p))}</span>\${esc(f.p.split('/').pop())}</span><span class="fs">\${fmtSize(f.s)}</span></div>\`).join(''):'<div class="files-empty">No files'+(q?' match "'+esc(q)+'"':' in this workspace')+'</div>';
+      items.innerHTML=shown.length?shown.map((f,i)=>\`<div class="fitem\${fileCur===f.p?' on':''}" data-p="\${esc(f.p)}"><span class="fi">\${esc(fileKind(f))}</span><span class="fn"><span class="fp">\${esc(fileDir(f.p))}</span>\${esc(f.p.split('/').pop())}</span><span class="fs">\${fmtSize(f.s)}</span><a class="fd" href="/api/file?path=\${encodeURIComponent(f.p)}&download=1" title="Download \${esc(f.p.split('/').pop())}" aria-label="Download \${esc(f.p)}" download>⬇</a></div>\`).join(''):'<div class="files-empty">No files'+(q?' match "'+esc(q)+'"':' in this workspace')+'</div>';
     }
     async function previewWorkspaceFile(f){
-      fileCur=f.p;$('filesPrevPath').textContent=f.p;$('filesPrevPath').title=f.p;
-      const body=$('filesPrevBody');const enc=encodeURIComponent(f.p);
-      const dl=\`<div style="margin-top:10px"><a class="icon-btn" href="/api/file?path=\${enc}&download=1" style="display:inline-block;text-decoration:none">Download</a></div>\`;
+      fileCur=f.p;
+      const enc=encodeURIComponent(f.p);
+      $('filesPrevPath').textContent=f.p;$('filesPrevPath').title=f.p;
+      $('filesPrevMeta').textContent=[fmtSize(f.s),fileKind(f),f.m?fmtDate(f.m):''].filter(Boolean).join(' · ');
+      const dl=$('filesDownload');dl.href=\`/api/file?path=\${enc}&download=1\`;dl.hidden=false;dl.title='Download '+f.p.split('/').pop();
+      const op=$('filesOpen');const inline=(f.k==='img'||f.k==='pdf'||['html','htm'].includes(fileExt(f.p)));
+      if(inline){op.href=\`/api/file?path=\${enc}\`;op.hidden=false}else op.hidden=true;
+      const body=$('filesPrevBody');
       if(f.k==='img'){
-        body.innerHTML=\`<img src="/api/file?path=\${enc}" alt="\${esc(f.p)}" loading="lazy">\${dl}\`;return;
+        body.innerHTML=\`<img src="/api/file?path=\${enc}" alt="\${esc(f.p)}" loading="lazy">\`;return;
       }
       const ext=fileExt(f.p);
       if(ext==='docx'||ext==='pptx'){
-        body.innerHTML=\`<iframe sandbox="" title="\${esc(f.p)} preview" src="/api/office-preview?path=\${enc}"></iframe>\${dl}\`;return;
+        body.innerHTML=\`<iframe sandbox="" title="\${esc(f.p)} preview" src="/api/office-preview?path=\${enc}"></iframe>\`;return;
       }
       if(f.k==='pdf'||fileExt(f.p)==='html'||fileExt(f.p)==='htm'){
-        body.innerHTML=\`<iframe src="/api/file?path=\${enc}"></iframe>\${dl}\`;return;
+        body.innerHTML=\`<iframe src="/api/file?path=\${enc}"></iframe>\`;return;
       }
       body.innerHTML='<div class="files-empty">Loading…</div>';
       const r=await api('/api/filetext?path='+enc);
       if(r.error){
-        const hint=r.error==='binary file — use download'?'Binary file — download to view.':esc(r.error);
-        body.innerHTML=\`<div class="files-empty">\${hint}</div>\${dl}\`;return;
+        const hint=r.error==='binary file — use download'?'Binary file — use Download to view it.':esc(r.error);
+        body.innerHTML=\`<div class="files-empty">\${hint}</div>\`;return;
       }
       const isMd=ext==='md'||ext==='markdown';
-      body.innerHTML=\`\${isMd?\`<div class="doc">\${md(r.content)}</div>\`:\`<pre>\${esc(r.content)}\${r.truncated?'\\n\\n… truncated':''}</pre>\`}\${dl}\`;
+      body.innerHTML=isMd?\`<div class="doc">\${md(r.content)}</div>\`:\`<pre>\${esc(r.content)}\${r.truncated?'\\n\\n… truncated':''}</pre>\`;
     }
-    $('filesItems').addEventListener('click',e=>{const it=e.target.closest('.fitem');if(!it)return;const f=fileList.find(x=>x.p===it.dataset.p);if(f)previewWorkspaceFile(f);renderFiles()});
+    $('filesItems').addEventListener('click',e=>{
+      if(e.target.closest('.fd'))return; // row download link handles itself
+      const it=e.target.closest('.fitem');if(!it)return;const f=fileList.find(x=>x.p===it.dataset.p);if(f)previewWorkspaceFile(f);renderFiles();
+    });
     $('filesSearch').addEventListener('input',()=>{fileFilter=$('filesSearch').value;renderFiles()});
     $('filesRefresh').onclick=loadFiles;
-    const openFiles=()=>{closeSheets();fileCur=null;fileFilter='';$('filesSearch').value='';$('filesPrevPath').textContent='Select a file';$('filesPrevBody').innerHTML='<div class="files-empty">Pick a file to preview — images and documents render here.</div>';loadFiles();$('filesPage').classList.remove('hidden')};
+    const clearPreview=()=>{fileCur=null;$('filesPrevPath').textContent='Select a file';$('filesPrevPath').title='';$('filesPrevMeta').textContent='';$('filesDownload').hidden=true;$('filesOpen').hidden=true;$('filesPrevBody').innerHTML='<div class="files-empty">Pick a file to preview — images and documents render here.</div>'};
+    const openFiles=()=>{closeSheets();fileFilter='';$('filesSearch').value='';clearPreview();loadFiles();$('filesPage').classList.remove('hidden')};
     $('filesToggle').onclick=openFiles;
-    $('filesPageClose').onclick=()=>$('filesPage').classList.add('hidden');
-    $('filesPage').addEventListener('click',e=>{if(e.target===$('filesPage'))$('filesPage').classList.add('hidden')});
+    const closeFiles=()=>$('filesPage').classList.add('hidden');
+    $('filesPageClose').onclick=closeFiles;
+    $('filesPage').addEventListener('click',e=>{if(e.target===$('filesPage'))closeFiles()});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('filesPage').classList.contains('hidden'))closeFiles()});
+    /* drag the divider to widen/narrow the list; preview takes the rest */
+    const filesDivider=$('filesDivider'),filesList=$('filesList');
+    filesDivider.addEventListener('pointerdown',e=>{
+      if(window.innerWidth<=820)return;
+      e.preventDefault();filesDivider.setPointerCapture(e.pointerId);filesDivider.classList.add('dragging');
+      const move=ev=>{const r=filesList.parentElement.getBoundingClientRect();const w=Math.min(Math.max(ev.clientX-r.left,220),Math.min(560,r.width-260));filesList.style.setProperty('--files-list-w',w+'px')};
+      const up=()=>{filesDivider.classList.remove('dragging');filesDivider.removeEventListener('pointermove',move);filesDivider.removeEventListener('pointerup',up);filesDivider.removeEventListener('pointercancel',up)};
+      filesDivider.addEventListener('pointermove',move);filesDivider.addEventListener('pointerup',up);filesDivider.addEventListener('pointercancel',up);
+    });
     /* Accepts: {"command":..,"args":[..],"env":{..}}, {"url":..,"headers":{..}},
        wrapped forms {"mcpServers":{"name":{..}}} / {"name":{..}}, or a bare command line. */
     function parseMcpCfg(raw){
