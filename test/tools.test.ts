@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createServer, type Server } from "node:http";
 import { TOOLS, runTool, toolSpecs, safePath, imageSourceOrder, type ToolContext } from "../src/tools/index.ts";
+import { inputHint, softInputHint } from "../src/tools/helpers.ts";
 import { invalidateFileListCache } from "../src/tools/fast.ts";
 
 // Hermetic: never touch the real ~/.brosai (skills, memory, config).
@@ -401,6 +402,47 @@ test("run_command: stdout + exit code, approval gate, git add -A guard, timeout"
   const hung = await call("run_command", { command: isWin ? "ping -n 30 127.0.0.1 >nul" : "sleep 30", timeout_ms: 1500 }, ctxFor(ws));
   assert.equal(hung.ok, false);
   assert.match(hung.output, /timed out/);
+});
+
+test("inputHint: refuses cmd-only syntax up front with the fix spelled out", () => {
+  // These are the real traps from ~60% of logged run_command failures.
+  assert.match(inputHint("cd /d C:\\repo && dir"), /cd \/d/);
+  assert.match(inputHint("cd /c/Users/saonb/brosai-cli && git status"), /Unix-style paths/);
+  assert.match(inputHint("cd /workspace && pwd"), /Unix-style paths/);
+  assert.match(inputHint('python -c "\nimport os\nprint(1)"'), /temp \.py file/);
+  assert.match(inputHint("python3 << 'PYEOF'\nprint(1)\nPYEOF"), /heredoc/);
+  assert.match(inputHint("apt-get install -y tesseract-ocr"), /no apt on Windows/);
+  // Legitimate commands must pass untouched.
+  assert.equal(inputHint("cd brosai-cli && npm test"), "");
+  assert.equal(inputHint("python script.py && dir /b"), "");
+  assert.equal(inputHint("echo hi"), "");
+  // Non-Windows: input-based refusal is disabled entirely.
+  if (process.platform !== "win32") {
+    assert.equal(inputHint("cd /d C:\\repo && dir"), "");
+    assert.equal(inputHint("cd /workspace && pwd"), "");
+  }
+});
+
+test("softInputHint: appended after a Git Bash retry explains mixed toolsets", () => {
+  assert.match(softInputHint("where ffmpeg 2>nul & echo done"), /file literally named `nul`/);
+  assert.match(softInputHint('findstr /n "x" f.ts | head -5'), /one toolset only/);
+  assert.match(softInputHint("python3 -V"), /use `python`/);
+  assert.equal(softInputHint("git status && npm test"), "");
+});
+
+test("run_command: input-trap refusal runs through the real dispatch", async () => {
+  const ws = workspace("shell-traps");
+  if (!isWin) return; // refusals are Windows-only by design
+  const cdD = await call("run_command", { command: "cd /d C:\\nope && dir" }, ctxFor(ws));
+  assert.equal(cdD.ok, false);
+  assert.match(cdD.output, /cd \/d/);
+  const py = await call("run_command", { command: 'python3 -c "\nprint(1)"' }, ctxFor(ws));
+  assert.equal(py.ok, false);
+  assert.match(py.output, /temp \.py file/);
+  // ...and a clean command still executes normally beside them.
+  const fine = await call("run_command", { command: "echo trap-test-ok" }, ctxFor(ws));
+  assert.equal(fine.ok, true);
+  assert.match(fine.output, /trap-test-ok/);
 });
 
 /* ------------------------------------------------------------------ */

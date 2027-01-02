@@ -132,6 +132,45 @@ export function commandHint(r: { code: number; stderr: string }): string {
   return "";
 }
 
+/**
+ * Windows-only syntax traps seen repeatedly in real failed commands: refuse the
+ * doomed invocation up front (one cheap failure with the fix spelled out)
+ * instead of letting it die in cmd.exe and then again on the Git Bash
+ * auto-retry. Returns "" when the command looks fine; never refuses on
+ * non-Windows platforms where these are legitimate.
+ */
+export function inputHint(cmd: string): string {
+  if (process.platform !== "win32") return "";
+  const c = String(cmd);
+  if (/\bcd\s+\/d\b/i.test(c))
+    return "Not run: `cd /d` is cmd-only syntax that also breaks the Git Bash auto-retry (\"cd: too many arguments\"). Use plain `cd <dir> && ...` from the workspace root.";
+  if (/(?:\bcd|\bpushd)\s+\/(?:c|Users|mnt)\b|\/workspace\b/.test(c))
+    return "Not run: Unix-style paths (/c/..., /mnt/..., /workspace) do not exist on this Windows workspace. Use plain `cd <subdir> && ...` relative to the workspace root; the repo lives at C:\\Users\\saonb\\.brosai\\brosai-cli.";
+  if (/\bpython3?\s+(?:-\S+\s+)*-c\s*["'][^"']*\n/.test(c))
+    return "Not run: multi-line `python -c` bodies get mangled by cmd.exe. Write the code to a temp .py file with write_file, then run `python file.py`.";
+  if (/<<\s*['"]?[A-Za-z_]/.test(c))
+    return "Not run: heredoc bodies get mangled by cmd.exe. Write the script to a file with write_file and run it (`python file.py`).";
+  if (/\bapt(?:-get)?\s+(?:install|update|upgrade)\b/i.test(c))
+    return "Not run: there is no apt on Windows. Use winget, or `pip install <pkg>` for Python packages.";
+  return "";
+}
+
+/**
+ * Appended only when a Windows command already failed and was retried via Git
+ * Bash: these constructs sometimes work in cmd.exe, so they are not refused up
+ * front, but they explain a confusing failure of the retried command.
+ */
+export function softInputHint(cmd: string): string {
+  const c = String(cmd);
+  if (/2>\s*nul\b/i.test(c))
+    return "Note: `2>nul` breaks under bash (it creates a file literally named `nul`) — delete that file and drop the redirect; stderr is useful.";
+  if (/findstr[^|]*\|\s*(?:head|tail|grep)\b/i.test(c) || /\b(?:head|tail|grep)\b[^|]*\|\s*findstr/i.test(c))
+    return "Note: findstr (cmd-only) piped into Unix-only filters (head/tail/grep) — pipe tools from one toolset only.";
+  if (/\bpython3\b/.test(c))
+    return "Note: `python3` is not on PATH here — use `python`.";
+  return "";
+}
+
 export function globToRegex(glob: string, flags = ""): RegExp {
   let re = "", depth = 0;
   for (let i = 0; i < glob.length; i++) {

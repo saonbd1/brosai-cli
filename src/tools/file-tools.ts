@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync 
 import { isAbsolute, dirname, join, relative, resolve, sep } from "node:path";
 import { execFileSync } from "node:child_process";
 import { BinaryFileError, findGitBash, grepWorkspace, globMatcher, hasRipgrep, invalidateFileListCache, listWorkspaceFiles, readLineRange, runShell } from "./fast.ts";
-import { MAX_OUTPUT, safePath, writeAtomic, locateEdit, editMissHint, pathHint, commandHint, globToRegex, clip } from "./helpers.ts";
+import { MAX_OUTPUT, safePath, writeAtomic, locateEdit, editMissHint, pathHint, commandHint, inputHint, softInputHint, globToRegex, clip } from "./helpers.ts";
 import type { ToolContext, ToolDef, ToolResult } from "./types.ts";
 
 export const FILE_TOOLS: ToolDef[] = [
@@ -117,6 +117,11 @@ export const FILE_TOOLS: ToolDef[] = [
         } catch { /* not a repo / git missing — let the command fail naturally */ }
       }
       if (ctx.approve && !(await ctx.approve(args.command))) return { ok: false, output: "Command denied by user" };
+      // Cheap up-front refusal of known-doomed invocations (cmd-only syntax that
+      // also breaks the Git Bash auto-retry) — one failure with the fix spelled
+      // out instead of two confusing ones.
+      const inputWarn = inputHint(cmd);
+      if (inputWarn) return { ok: false, output: inputWarn };
       const timeout = Math.min(Math.max(Number(args.timeout_ms) || 120_000, 1000), 600_000);
       // cmd.exe /c runs only the first line of a multi-line command and still exits 0.
       const multiline = process.platform === "win32" && /\n/.test(cmd.trim());
@@ -137,7 +142,7 @@ export const FILE_TOOLS: ToolDef[] = [
       }
       invalidateFileListCache(); // commands can create/delete/rename files
       const notes = [r.timedOut ? `[timed out after ${Math.round(timeout / 1000)}s and killed]` : "", r.cancelled ? "[cancelled]" : "", viaBash ? (bashForLines ? "[ran via Git Bash: multi-line command]" : "[auto-retried via Git Bash]") : ""].filter(Boolean).join("\n");
-      const hint = r.code !== 0 && !r.timedOut && !r.cancelled ? commandHint(r) : "";
+      const hint = r.code !== 0 && !r.timedOut && !r.cancelled ? [commandHint(r), viaBash ? softInputHint(cmd) : ""].filter(Boolean).join(" ") : "";
       return {
         ok: r.code === 0 && !r.timedOut && !r.cancelled,
         output: `$ ${cmd}\n${r.stdout}${r.stderr ? "\n[stderr]\n" + r.stderr : ""}${hint ? "\n" + hint : ""}\n${notes ? notes + "\n" : ""}[exit ${r.code}]`,
