@@ -123,7 +123,7 @@ export function syncContextWindow(opts: CliOpts, p: ResolvedProvider): void {
   opts.contextWindow = p.contextWindow ?? cachedContextWindow(p.baseUrl, p.model) ?? guessContextWindow(p.def.id, p.model);
 }
 
-export async function runTurn(session: Session, prompt: string, opts: CliOpts, extraImages: string[] = [], hooks?: { events?: AgentEvents; signal?: AbortSignal }): Promise<string> {
+export async function runTurn(session: Session, prompt: string, opts: CliOpts, extraImages: string[] = [], hooks?: { events?: AgentEvents; signal?: AbortSignal; reasoning?: string }): Promise<string> {
   const images = [...(opts.images ?? []), ...extraImages];
   const events = hooks?.events ?? makeEvents(session, opts.json, opts.raw);
   // Pure greetings skip the model entirely — instant canned reply, still
@@ -156,6 +156,7 @@ export async function runTurn(session: Session, prompt: string, opts: CliOpts, e
     images,
     signal: hooks?.signal,
     events,
+    reasoning: hooks?.reasoning ?? opts.reasoning,
     approve: opts.approveFn ?? (opts.yes ? () => true : makeApprover(session.approveState)),
     ask: opts.askFn ?? (opts.json ? undefined : askUser),
     onCompacted: (before, after) => { if (!opts.json) console.log(C.dim(`(context compacted: ${before} -> ${after} messages)`)); },

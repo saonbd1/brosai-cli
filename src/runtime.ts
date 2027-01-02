@@ -84,6 +84,8 @@ export interface TurnOptions {
   onCompacted?: (before: number, after: number) => void;
   /** Whose user memory this turn uses; defaults to BROS_USER / config memory.user / "owner". */
   userId?: string;
+  /** Reasoning effort hint: "high" | "medium" | "low" | "none". */
+  reasoning?: string;
 }
 
 export async function runRuntimeTurn(session: SessionState, prompt: string, opts: TurnOptions): Promise<string> {
@@ -281,6 +283,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
       },
     },
     images: opts.images?.length ? opts.images : undefined,
+    reasoning: opts.reasoning,
     });
   } catch (e) {
     log.record("error", { message: e instanceof Error ? e.message : String(e) });

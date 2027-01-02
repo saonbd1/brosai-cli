@@ -106,8 +106,9 @@ export interface WebBridge {
   server: Server;
   approvals: WebApproval[];
   /** Called for each user message; returns the agent's reply text.
-   *  When the request asks for streaming, `emit` sends live agent events. */
-  onMessage: (text: string, emit?: WebEmit, signal?: AbortSignal) => Promise<{
+   *  When the request asks for streaming, `emit` sends live agent events.
+   *  `reasoning` is the per-message effort hint ("high"|"medium"|"low"|"none") from the chat composer. */
+  onMessage: (text: string, emit?: WebEmit, signal?: AbortSignal, reasoning?: string) => Promise<{
     reply: string;
     error?: string;
     usage?: { input: number; output: number; cost: number | null };
@@ -578,8 +579,9 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         return json(200, { ok: true });
       }
       if (req.method === "POST" && url.pathname === "/api/message") {
-        const { text, stream } = await readBody();
+        const { text, stream, reasoning } = await readBody();
         if (!text?.trim()) return json(400, { error: "empty message" });
+        const effort = ["high", "medium", "low", "none"].includes(String(reasoning)) ? String(reasoning) : undefined;
         if (busy) {
           if (!stream) return json(409, { reply: "", error: "Agent is busy with another request" });
           res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache" });
@@ -616,7 +618,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
           const hb = setInterval(() => { try { res.write(": hb\n\n"); } catch {} }, 20_000);
           busy = true;
           try {
-            const r = await opts.onMessage(String(text).slice(0, 20_000), emit, ac.signal);
+            const r = await opts.onMessage(String(text).slice(0, 20_000), emit, ac.signal, effort);
             emit(r.error ? "error" : "done", r.error ? { error: r.error, turnUsage: r.turnUsage } : { reply: r.reply, aborted: ac.signal.aborted, usage: r.usage, turnUsage: r.turnUsage });
           } catch (e) {
             emit("error", { error: e instanceof Error ? e.message : String(e) });
@@ -631,7 +633,7 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
         }
         busy = true;
         try {
-          const r = await opts.onMessage(String(text).slice(0, 20_000));
+          const r = await opts.onMessage(String(text).slice(0, 20_000), undefined, undefined, effort);
           return json(200, r);
         } catch (e) {
           return json(200, { reply: "", error: e instanceof Error ? e.message : String(e) });

@@ -35,6 +35,8 @@ export interface CliOpts {
   contextWindow: number;
   raw: boolean;
   images?: string[];
+  /** Default reasoning effort ("high"|"medium"|"low"|"none"); the web dashboard can override per message. */
+  reasoning?: string;
   approveFn?: (cmd: string) => Promise<boolean>;
   askFn?: (q: { question: string; options?: string[] }) => Promise<string | null>;
 }

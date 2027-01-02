@@ -345,7 +345,7 @@ const bridge = startWebServer({
   approvals,
   questions,
   control,
-  onMessage: async (text, emit, signal) => {
+  onMessage: async (text, emit, signal, reasoning) => {
     const events: AgentEvents | undefined = emit
       ? {
           onText: (d) => emit("text", { delta: d }),
@@ -377,7 +377,7 @@ const bridge = startWebServer({
     });
     try {
       const imgs = session.pendingImages?.splice(0) ?? [];
-      const reply = await runTurn(session, text, opts, imgs, { events, signal });
+      const reply = await runTurn(session, text, opts, imgs, { events, signal, reasoning });
       return {
         reply,
         usage: { input: session.usage.input, output: session.usage.output, cost: session.costUsd },

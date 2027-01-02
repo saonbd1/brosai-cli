@@ -36,6 +36,8 @@ export interface ChatParams {
   tools: ToolSpec[];
   signal?: AbortSignal;
   maxTokens?: number;
+  /** Reasoning effort hint: "high" | "medium" | "low" | "none". Ignored by providers without support. */
+  reasoning?: string;
 }
 
 export interface AssistantTurn {
@@ -168,6 +170,7 @@ async function* openaiCompatStream(provider: ResolvedProvider, params: ChatParam
       stream: true,
       stream_options: { include_usage: true },
       max_tokens: params.maxTokens,
+      ...(params.reasoning ? reasoningBodies(params.reasoning).openai : {}),
       // OpenAI routes prefix-cache lookups by key; a stable per-conversation key
       // keeps hits high. Harmless no-op semantics elsewhere, so only OpenAI gets it.
       ...(provider.def.id === "openai"
@@ -311,6 +314,7 @@ async function* anthropicStream(provider: ResolvedProvider, params: ChatParams):
     body: JSON.stringify({
       model: provider.model,
       max_tokens: params.maxTokens ?? 8192,
+      ...(params.reasoning ? reasoningBodies(params.reasoning).anthropic : {}),
       system: system ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : undefined,
       messages,
       tools,
@@ -378,6 +382,17 @@ async function* anthropicStream(provider: ResolvedProvider, params: ChatParams):
 }
 
 /* ---------------- Public API ---------------- */
+
+/** Reasoning-effort mapping per API family: [OpenAI-style, Anthropic-style budget_tokens]. */
+function reasoningBodies(effort: string | undefined): { openai: Record<string, unknown>; anthropic: Record<string, unknown> } {
+  const none = { openai: {}, anthropic: {} };
+  switch (effort) {
+    case "high": return { openai: { reasoning_effort: "high" }, anthropic: { thinking: { type: "enabled", budget_tokens: 16384 } } };
+    case "low": return { openai: { reasoning_effort: "low" }, anthropic: { thinking: { type: "enabled", budget_tokens: 2048 } } };
+    case "medium": return { openai: { reasoning_effort: "medium" }, anthropic: { thinking: { type: "enabled", budget_tokens: 6144 } } };
+    default: return none;
+  }
+}
 
 export function chatStream(provider: ResolvedProvider, params: ChatParams): AsyncGenerator<StreamEvent> {
   return provider.def.api === "anthropic" ? anthropicStream(provider, params) : openaiCompatStream(provider, params);

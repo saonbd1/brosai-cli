@@ -36,6 +36,8 @@ export interface AgentOptions {
   compactProvider?: ResolvedProvider;
   /** Called for each message the agent produces (assistant/tool) as it happens, so hosts can persist progress incrementally. */
   onNewMessage?: (m: ChatMessage) => void;
+  /** Reasoning effort hint for the model: "high" | "medium" | "low" | "none". */
+  reasoning?: string;
 }
 
 export interface AgentResult {
@@ -126,7 +128,7 @@ export async function runAgent(prompt: string, opts: AgentOptions): Promise<Agen
     const stepStart = Date.now();
     let stepIn = 0, stepOut = 0;
     try {
-      for await (const ev of chatStream(opts.provider, { messages, tools, signal: opts.signal, maxTokens: opts.maxTokens })) {
+      for await (const ev of chatStream(opts.provider, { messages, tools, signal: opts.signal, maxTokens: opts.maxTokens, reasoning: opts.reasoning })) {
         if (ev.type === "text") { turnContent += ev.delta; opts.events?.onText?.(ev.delta); }
         else if (ev.type === "tool_call") toolCalls.push({ id: ev.id, name: ev.name, arguments: ev.arguments });
         else if (ev.type === "usage") {
