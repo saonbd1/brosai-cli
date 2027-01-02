@@ -53,6 +53,8 @@ export interface Session {
   mcpActivated?: Set<string>;
   loadedTools?: Set<string>;
   pendingImages?: string[];
+  /** Skill names the user activated for this session (chatbox selector). */
+  activeSkills?: string[];
 }
 
 export function makeEvents(session: Session, jsonMode: boolean, raw = false) {
@@ -143,6 +145,7 @@ export async function runTurn(session: Session, prompt: string, opts: CliOpts, e
       costUsd: session.costUsd,
       steps: session.steps,
       loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
+      activeSkills: session.activeSkills,
     });
     return reply;
   }

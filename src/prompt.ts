@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { brosDir } from "./config.ts";
+import { resolveActiveSkills } from "./skills.ts";
 import { listSkills } from "./skills.ts";
 
 export const SYSTEM_PROMPT = `You are BrosAi, a personal coding agent running in the user's terminal.
@@ -51,7 +52,7 @@ function collectMarkdown(dir: string, suffix = ""): string[] {
  *   <cwd>/AGENTS.md, CLAUDE.md, .brosai/rules/*.md, .brosai/skills/<name>/SKILL.md
  *   ~/.brosai/rules/*.md, ~/.brosai/skills/<name>/SKILL.md
  */
-export function loadContextFiles(cwd: string, opts?: { includeGlobal?: boolean }): string {
+export function loadContextFiles(cwd: string, opts?: { includeGlobal?: boolean; activeSkills?: string[] }): string {
   const includeGlobal = opts?.includeGlobal !== false;
   const sections: string[] = [];
 
@@ -72,7 +73,9 @@ export function loadContextFiles(cwd: string, opts?: { includeGlobal?: boolean }
   }
 
   // Skills are indexed, not inlined: full SKILL.md bodies load on demand via the load_skill tool.
-  const skills = listSkills(cwd, includeGlobal);
+  // With a workspace selection active, only selected skills are indexed —
+  // unselected ones stay installed but out of the prompt.
+  const skills = resolveActiveSkills(cwd, includeGlobal);
   if (skills.length) {
     const lines = skills.map((s) => `- ${s.name} (${s.scope}): ${s.description || "no description"}`);
     sections.push(`### Available skills\nWhen a task matches a skill, call load_skill("<name>") first and follow its instructions.\n${lines.join("\n")}`);

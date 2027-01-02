@@ -64,6 +64,8 @@ export interface SessionState {
   includeGlobalContext?: boolean;
   /** Tenant sessions: hide global skills / force user-scope memory in tools. */
   noGlobalSkills?: boolean;
+  /** Skill names the user activated for this session (chatbox selector). */
+  activeSkills?: string[];
   memoryUserOnly?: boolean;
   /** JSONL run-log file for this session (created on first turn). */
   logFile?: string;
@@ -185,6 +187,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
         costUsd: session.costUsd,
         steps: session.steps,
         loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
+        activeSkills: session.activeSkills,
       }, session.sessionDir);
     } catch {} // persistence is best-effort mid-turn; the final save below reports failures
   };
@@ -221,7 +224,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     // session.history already ends with this prompt; runAgent appends it
     // itself, so pass the history without it to avoid a duplicate user message.
     history: session.history.slice(0, -1),
-    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd, { includeGlobal: session.includeGlobalContext !== false }) + memoryPrompt + dateLine,
+    systemPrompt: basePrompt + todoContext + loadContextFiles(session.cwd, { includeGlobal: session.includeGlobalContext !== false, activeSkills: session.activeSkills }) + memoryPrompt + dateLine,
     toolDefs: allDefs,
     maxSteps: opts.maxSteps ?? 500,
     contextWindow,
@@ -308,6 +311,7 @@ export async function runRuntimeTurn(session: SessionState, prompt: string, opts
     costUsd: session.costUsd,
     steps: session.steps,
     loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
+    activeSkills: session.activeSkills,
   }, session.sessionDir);
   lastPersist = Date.now();
 

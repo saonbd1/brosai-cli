@@ -16,7 +16,7 @@ import { undoCheckpoint, listCheckpoints, workspaceDiff } from "./checkpoint.ts"
 import { isAllowlisted, isReadOnlyCommand, addAllowedCommand, removeAllowedCommand, allowedCommands } from "./allow.ts";
 import { cachedContextWindow, guessContextWindow, warmContextWindow } from "./modelctx.ts";
 import { runRuntimeTurn, sideProvider, PLAN_PROMPT, MCP_LAZY_MIN_TOOLS } from "./runtime.ts";
-import { listSkills, getSkill, saveSkill, removeSkill, readSkillFile, projectSkillsDir, globalSkillsDir } from "./skills.ts";
+import { listSkills, getSkill, saveSkill, removeSkill, readSkillFile, projectSkillsDir, globalSkillsDir, getSelectedSkills, setSelectedSkills, resolveActiveSkills } from "./skills.ts";
 import { startVideoJob, listVideoJobs, h3ServerStatus, startH3Server, stopH3Server } from "./video.ts";
 import type { AgentEvents } from "./agent.ts";
 import type { TodoItem, ToolDef, ToolContext } from "./tools/index.ts";
@@ -56,6 +56,9 @@ export async function runWebMode(state: WebModeState): Promise<void> {
     }
     opts.cwd = abs;
     session.cwd = abs;
+    // Selection is per workspace: re-hydrate for the new cwd.
+    const sel = getSelectedSkills(abs);
+    session.activeSkills = sel.length ? sel : undefined;
     try { const c = readConfig(); c.workspace = abs; writeConfig(c); } catch {}
     return { ok: true };
   },
@@ -265,6 +268,7 @@ export async function runWebMode(state: WebModeState): Promise<void> {
     session.history = saved.history;
     session.sessionFile = file;
     session.loadedTools = saved.loadedTools?.length ? new Set(saved.loadedTools) : undefined;
+    session.activeSkills = saved.activeSkills?.length ? saved.activeSkills : undefined;
     session.usage = saved.usage ?? { input: 0, output: 0 };
     session.costUsd = saved.costUsd ?? null;
     session.steps = saved.steps ?? 0;
@@ -304,7 +308,16 @@ export async function runWebMode(state: WebModeState): Promise<void> {
     session.pendingImages = [...(session.pendingImages ?? []), data];
     return { ok: true, count: session.pendingImages.length };
   },
-  listSkills: () => listSkills(opts.cwd).map((sk) => ({ name: sk.name, scope: sk.scope, description: sk.description, chars: sk.chars })),
+  listSkills: () => {
+    const selected = new Set(getSelectedSkills(opts.cwd));
+    return listSkills(opts.cwd).map((sk) => ({ name: sk.name, scope: sk.scope, description: sk.description, chars: sk.chars, selected: selected.size ? selected.has(sk.name) : null }));
+  },
+  setSkills: (names: string[]) => {
+    // Empty array clears the filter (all skills indexed again).
+    const clean = setSelectedSkills(opts.cwd, Array.isArray(names) ? names : []);
+    session.activeSkills = clean.length ? clean : undefined;
+    return { ok: true, selected: clean, skills: control.listSkills() };
+  },
   saveSkill: async (input) => {
     try {
       const scope = input.scope === "project" ? "project" : "global";
@@ -327,6 +340,7 @@ export async function runWebMode(state: WebModeState): Promise<void> {
         costUsd: session.costUsd,
         steps: session.steps,
         loadedTools: session.loadedTools ? [...session.loadedTools] : undefined,
+        activeSkills: session.activeSkills,
       });
       return { ok: true, before, after: session.history.length };
     } catch (e) {

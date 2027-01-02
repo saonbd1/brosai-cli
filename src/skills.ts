@@ -3,7 +3,7 @@
 // loadContextFiles() in prompt.ts injects only a name+description index; full
 // bodies load on demand via the load_skill tool in tools/index.ts.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brosDir } from "./config.ts";
 
@@ -99,4 +99,76 @@ export function removeSkill(cwd: string, name: string): boolean {
   if (!s) return false;
   rmSync(join(s.path, ".."), { recursive: true, force: true });
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Per-workspace skill selection ("active" skills)
+//
+// The dashboard chatbox lets the user multi-select skills and activate them for
+// the session; only selected skills are indexed in the system prompt. Selected
+// sets persist per workspace in ~/.brosai/session-skills.json so they survive
+// restarts and re-hydrate when a session for that workspace is resumed.
+// ---------------------------------------------------------------------------
+
+interface SelectionIndex {
+  version: 1;
+  workspaces: Record<string, { selected: string[]; updatedAt: string }>;
+}
+
+function selectionIndexPath(): string {
+  return join(brosDir(), "session-skills.json");
+}
+
+function normWsKey(cwd: string): string {
+  return resolve(cwd).replace(/[\\/]+$/, "").toLowerCase();
+}
+
+function readSelectionIndex(): SelectionIndex {
+  try {
+    const d = JSON.parse(readFileSync(selectionIndexPath(), "utf8"));
+    if (d?.version === 1 && d.workspaces && typeof d.workspaces === "object") return d as SelectionIndex;
+  } catch {}
+  return { version: 1, workspaces: {} };
+}
+
+function writeSelectionIndex(idx: SelectionIndex): void {
+  try {
+    const p = selectionIndexPath();
+    const tmp = `${p}.tmp-${process.pid}`;
+    writeFileSync(tmp, JSON.stringify(idx), { mode: 0o600 });
+    renameSync(tmp, p);
+  } catch {}
+}
+
+/** Skill names selected for this workspace, in selection order. */
+export function getSelectedSkills(cwd: string): string[] {
+  return readSelectionIndex().workspaces[normWsKey(cwd)]?.selected ?? [];
+}
+
+export function setSelectedSkills(cwd: string, names: string[]): string[] {
+  const clean = [...new Set(names.map((n) => sanitizeName(String(n))).filter(Boolean))];
+  const idx = readSelectionIndex();
+  const key = normWsKey(cwd);
+  if (clean.length) idx.workspaces[key] = { selected: clean, updatedAt: new Date().toISOString() };
+  else delete idx.workspaces[key];
+  writeSelectionIndex(idx);
+  return clean;
+}
+
+/**
+ * Filter to skills that still exist on disk (selections outlive uninstalls).
+ * Selection is a filter, not an add: with a selection active, unselected skills
+ * stay installed but are hidden from the skill index.
+ */
+export function resolveActiveSkills(cwd: string, includeGlobal = true): SkillInfo[] {
+  const all = listSkills(cwd, includeGlobal);
+  const selected = new Set(getSelectedSkills(cwd));
+  if (!selected.size) return all;
+  const active = all.filter((s) => selected.has(s.name));
+  const missing = [...selected].filter((n) => !all.some((s) => s.name === n));
+  if (missing.length) {
+    // Prune uninstalls lazily so the stored selection stays truthful.
+    setSelectedSkills(cwd, active.map((s) => s.name));
+  }
+  return active;
 }

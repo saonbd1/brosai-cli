@@ -269,6 +269,13 @@
     .reason-item .r-name{flex:0 0 auto;font-family:var(--mono);font-size:12px;min-width:52px}
     .reason-item .r-desc{flex:1 1 auto;min-width:0;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .reason-pop-foot{padding:7px 10px 5px;border-top:1px solid var(--line);margin-top:4px;font-size:10.5px;color:var(--dim)}
+    .skills-pop-list{max-height:280px;overflow:auto;display:flex;flex-direction:column;padding:2px}
+    .skill-item{position:relative;display:flex;align-items:center;gap:9px;width:100%;padding:7px 10px;border-radius:8px;font-size:12.5px;color:var(--text);text-align:left;cursor:pointer;border:0;background:transparent;transition:background .12s}
+    .skill-item:hover{background:var(--hover2)}
+    .skill-item .r-check{flex:0 0 auto;width:14px;font-size:12px;color:var(--accent-hi);text-align:center}
+    .skill-item .s-name{flex:0 0 auto;font-family:var(--mono);font-size:12px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .skill-item .s-desc{flex:1 1 auto;min-width:0;font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .skill-item.on{background:var(--hover2)}
     .cpill.reason-on{color:var(--amber)}
     .send{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:var(--grad);color:#fff;flex:0 0 auto;box-shadow:0 4px 14px #4f46e555,inset 0 1px 0 #ffffff33;transition:filter .2s,transform .15s,box-shadow .2s}
     .send:hover{filter:brightness(1.14);box-shadow:0 6px 20px #4f46e577,inset 0 1px 0 #ffffff33}
@@ -718,7 +725,7 @@
               <span id="reasonPill">reasoning</span>
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="flex:0 0 auto"><path d="m6 9 6 6 6-6"></path></svg>
             </button>
-            <button class="cpill" id="skillsPill" title="Installed skills">
+            <button class="cpill" id="skillsPill" title="Active skills for this session" aria-haspopup="listbox" aria-expanded="false">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 18.4V6.4a1.4 1.4 0 0 1 1.4-1.4h4l2 2.4h7a1.4 1.4 0 0 1 1.4 1.4v9.6a1.4 1.4 0 0 1-1.4 1.4H5a1.4 1.4 0 0 1-1.4-1.4Z"></path></svg>
               <span id="skillsPillText">skills</span>
             </button>
@@ -736,6 +743,11 @@
           <button class="reason-item" role="option" data-reason="medium"><span class="r-check"></span><span class="r-name">medium</span><span class="r-desc">balanced depth and speed</span></button>
           <button class="reason-item" role="option" data-reason="high"><span class="r-check"></span><span class="r-name">high</span><span class="r-desc">deepest thinking, slowest</span></button>
           <div class="reason-pop-foot">Applied per message · ignored by models without reasoning</div>
+        </div>
+        <div class="reason-pop hidden" id="skillsPop" role="dialog" aria-label="Active skills">
+          <div class="reason-pop-head">Skills for this session</div>
+          <div id="skillsPopList" class="skills-pop-list"></div>
+          <div class="reason-pop-foot" id="skillsPopFoot">No selection = all skills available</div>
         </div>
       </div>
     </main>
@@ -789,7 +801,6 @@
           <div class="sect-h"><span>Activity</span><em id="actCount">0</em></div>
           <div id="activityRail"></div>
         </div>
-        <button class="wide" id="compactRail">Compact context</button>
       </div>
     </aside>
   </div>
@@ -957,6 +968,18 @@
     document.addEventListener('click',e=>{if(!reasonPop.classList.contains('hidden')&&!e.target.closest('#reasonPop')&&!e.target.closest('#reasonPillBtn'))closeReasonPop()});
     addEventListener('resize',()=>{if(!reasonPop.classList.contains('hidden'))positionReasonPop()});
     renderReason();
+    const skillsPop=$('skillsPop'),skillsPillBtn=$('skillsPill');
+    function positionSkillsPop(){
+      if(!skillsPop||!skillsPillBtn)return;
+      const r=skillsPillBtn.getBoundingClientRect(),pop=skillsPop;
+      pop.style.left=Math.max(12,Math.min(r.left,innerWidth-pop.offsetWidth-12))+'px';
+      pop.style.top=(r.top-pop.offsetHeight-8)+'px';
+    }
+    const closeSkillsPop=()=>{if(skillsPop){skillsPop.classList.add('hidden');skillsPillBtn.setAttribute('aria-expanded','false')}};
+    if(skillsPillBtn&&skillsPop)skillsPillBtn.onclick=e=>{e.stopPropagation();if(!skillsPop.classList.contains('hidden')){closeSkillsPop();return}
+      skillsPop.classList.remove('hidden');positionSkillsPop()};
+    document.addEventListener('click',e=>{if(skillsPop&&!skillsPop.classList.contains('hidden')&&!e.target.closest('#skillsPop')&&!e.target.closest('#skillsPill'))closeSkillsPop()});
+    addEventListener('resize',()=>{if(skillsPop&&!skillsPop.classList.contains('hidden'))positionSkillsPop()});
     const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     function sessionLabel(file){
       const base=String(file||'').replace(/\.json$/,'');
@@ -976,8 +999,26 @@
     async function loadSkills(){try{const r=await api('/api/skills');skills=r.skills||[]}catch{skills=[]}renderSkills()}
     function renderSkills(){
       setText('skillCount',skills.length);
-      setText('skillsPillText',skills.length?skills.length+' skills':'skills');
+      const sel=skills.filter(k=>k.selected===true).map(k=>k.name);
+      setText('skillsPillText',sel.length?sel.length+' active':(skills.length?skills.length+' skills':'skills'));
+      renderSkillsPop(sel);
       $('skillsRail').innerHTML=skills.length?skills.map(k=>`<div class="item"><span class="txt"><span class="nm">${esc(k.name)}</span><span class="sub">${esc(k.scope||'project')}${k.description?' · '+esc(String(k.description).slice(0,70)):''}</span></span><button class="del" data-sk="${esc(k.name)}" title="Remove skill" aria-label="Remove ${esc(k.name)}">×</button></div>`).join(''):'<div class="empty-note">No skills installed</div>'
+    }
+    function renderSkillsPop(sel){
+      const list=$('skillsPopList');if(!list)return;
+      list.innerHTML=skills.length?skills.map(k=>{
+        const on=k.selected===true;
+        return `<button class="skill-item${on?' on':''}" data-skname="${esc(k.name)}" role="option" aria-selected="${on}"><span class="r-check">${on?'✓':''}</span><span class="s-name" title="${esc(k.name)}">${esc(k.name)}</span><span class="s-desc">${esc(k.scope||'project')}${k.description?' · '+esc(String(k.description).slice(0,60)):''}</span></button>`
+      }).join(''):'<div class="empty-note">No skills installed</div>';
+      list.querySelectorAll('.skill-item').forEach(b=>b.onclick=()=>toggleSkill(b.dataset.skname));
+    }
+    async function toggleSkill(name){
+      if(!name)return;
+      const sel=new Set(skills.filter(k=>k.selected===true).map(k=>k.name));
+      sel.has(name)?sel.delete(name):sel.add(name);
+      const r=await api('/api/skills/activate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({names:[...sel]})});
+      if(r.error){addError(r.error);return}
+      skills=r.skills||skills;renderSkills();
     }
     async function getState(){
       try{

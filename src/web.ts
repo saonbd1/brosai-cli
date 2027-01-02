@@ -89,7 +89,8 @@ export interface WebControl {
   addTodo?(text: string): { todos: WebTodo[]; error?: string };
   toggleTodo?(index: number): { todos: WebTodo[]; error?: string };
   approveAll?(): void;
-  listSkills?(): { name: string; scope: string; description: string; chars: number }[];
+  listSkills?(): { name: string; scope: string; description: string; chars: number; selected?: boolean | null }[];
+  setSkills?(names: string[]): { ok: boolean; selected?: string[]; skills?: { name: string; scope: string; description: string; chars: number; selected?: boolean | null }[]; error?: string };
   saveSkill?(input: { name: string; content: string; scope?: string }): Promise<{ ok: boolean; error?: string }>;
   removeSkill?(name: string): Promise<{ ok: boolean; error?: string }>;
   /** MiniMax H3 video generation (Colab). See src/video.ts. */
@@ -449,6 +450,11 @@ fetch('/api/admin-login',{method:'POST',headers:{'content-type':'application/jso
       }
       if (req.method === "GET" && url.pathname === "/api/skills" && ctl?.listSkills) {
         return json(200, { skills: ctl.listSkills() });
+      }
+      if (req.method === "POST" && url.pathname === "/api/skills/activate" && ctl) {
+        const { names } = await readBody();
+        if (!Array.isArray(names)) return json(400, { error: "names array required (empty array clears the selection)" });
+        return json(200, ctl.setSkills!(names.map((n) => String(n))));
       }
       if (req.method === "POST" && url.pathname === "/api/skill" && ctl?.saveSkill) {
         const { name, content, scope } = await readBody();

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { globalSkillsDir, listSkills, projectSkillsDir } from "../skills.ts";
+import { globalSkillsDir, listSkills, projectSkillsDir, getSelectedSkills, resolveActiveSkills } from "../skills.ts";
 import { appendMemory, deleteMemory, listMemory, readMemory, replaceInMemory, resolveUserId, writeMemory, type MemoryScope } from "../memory.ts";
 import { safePath, clip, isInside } from "./helpers.ts";
 import type { TodoItem, ToolContext, ToolDef, ToolResult } from "./types.ts";
@@ -120,8 +120,11 @@ export const SESSION_TOOLS: ToolDef[] = [
       const name = String(args.name ?? "").toLowerCase().trim();
       if (!/^[a-z0-9][a-z0-9._-]*$/.test(name) || name === "." || name === "..")
         return { ok: false, output: `Invalid skill name: ${args.name}` };
-      // project skills shadow global ones with the same name
+      // project skills shadow global ones with the same name; respect the
+      // session selection (unselected skills are not activatable)
+      const selected = new Set(getSelectedSkills(ctx.cwd));
       for (const dir of [projectSkillsDir(ctx.cwd), ...(ctx.noGlobalSkills ? [] : [globalSkillsDir()])]) {
+        if (selected.size && !selected.has(name)) continue;
         const skillDir = join(dir, name);
         const file = args.path ? resolve(skillDir, String(args.path)) : join(skillDir, "SKILL.md");
         if (!isInside(skillDir, file)) return { ok: false, output: "path escapes the skill directory" };
@@ -137,7 +140,7 @@ export const SESSION_TOOLS: ToolDef[] = [
           return { ok: false, output: `Read failed: ${e instanceof Error ? e.message : String(e)}` };
         }
       }
-      const avail = listSkills(ctx.cwd, !ctx.noGlobalSkills).map((s) => s.name);
+      const avail = getSelectedSkills(ctx.cwd).length ? resolveActiveSkills(ctx.cwd, !ctx.noGlobalSkills).map((s) => s.name) : listSkills(ctx.cwd, !ctx.noGlobalSkills).map((s) => s.name);
       return { ok: false, output: `Skill not found: ${name}${avail.length ? `. Available: ${avail.join(", ")}` : " (no skills installed)"}` };
     },
   },
