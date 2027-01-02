@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.85] — 2027-01-02
+
+### Added
+
+- feat: reasoning effort picker and dashboard UI polish
+
+
 ## [v0.6.84] — 2027-01-02
 
 ### Added
