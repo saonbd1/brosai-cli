@@ -290,6 +290,7 @@ export const DASHBOARD_HTML = `<!doctype html>
     .rail-head .x:hover{background:var(--hover);color:var(--fg2)}
     .rail-head .x:active{transform:scale(.94)}
     .rail-body{padding:14px 16px 18px;overflow-y:auto;min-height:0}
+    .sect-first{margin-top:0}
     .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;font-size:12px;border-bottom:1px solid var(--line)}
     .row:last-child{border-bottom:0}
     .row dt{color:var(--muted);flex:0 0 auto}
@@ -307,14 +308,17 @@ export const DASHBOARD_HTML = `<!doctype html>
     .u:hover{border-color:#31456b;transform:translateY(-1px)}
     .u b{display:block;font-family:var(--mono);font-size:13px;color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .u span{font-size:9.5px;color:var(--dim);letter-spacing:.05em;text-transform:uppercase}
-    .task{display:flex;align-items:center;gap:9px;width:100%;height:28px;padding:0 6px;margin:0 -6px;border-radius:6px;font-size:12px;color:var(--fg2);text-align:left;transition:background .15s}
+    .task{display:flex;align-items:center;gap:9px;width:100%;height:28px;padding:0 6px;margin:0 -6px;border-radius:6px;font-size:12px;color:var(--fg2);text-align:left;transition:background .15s,box-shadow .2s}
     .task:hover{background:var(--hover)}
     .task .box{width:14px;height:14px;border-radius:4px;border:1px solid var(--line2);display:grid;place-items:center;flex:0 0 auto;color:var(--green);font-size:8px;transition:background .15s,border-color .15s}
     .task .tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .task.done{color:var(--muted);text-decoration:line-through;text-decoration-color:#3b4b6d}
     .task.done .box{background:#12251f;border-color:#2b6b52}
-    .task.now .box{border-color:#d29922;color:var(--amber)}
+    .task.now{color:#fff;background:#f4bf5f14;box-shadow:0 0 0 1px #f4bf5f3d,0 0 14px #f4bf5f2e}
+    .task.now .box{border-color:#f4bf5f;color:var(--amber);background:#2a220f;box-shadow:0 0 8px #f4bf5f66}
+    .task.now .tx{text-shadow:0 0 8px #f4bf5f55}
     .task .tag{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--dim);flex:0 0 auto}
+    .task.now .tag{color:var(--amber)}
     .task-form{display:flex;gap:6px;margin-top:8px}
     .task-form input{flex:1;min-width:0;height:28px;border:1px solid var(--line2);border-radius:8px;background:#0b111d;color:var(--text);padding:0 9px;font-size:12px;outline:none;transition:border-color .15s,box-shadow .15s}
     .task-form input:focus{border-color:var(--accent-hi);box-shadow:0 0 0 3px #2dd4ee22}
@@ -435,36 +439,87 @@ export const DASHBOARD_HTML = `<!doctype html>
       .fitem .fd{opacity:1}
       .files-prev-meta{display:none}
     }
-    /* video generation page — chat column + preview pane, like Files */
-    .video-page-card{width:min(1440px,97vw);height:92vh;height:92dvh}
+    /* video generation page — prompt studio: sidebar + cinema preview */
+    .video-page-card{width:min(1440px,97vw);height:92vh;height:92dvh;background:radial-gradient(700px circle at 0% -10%,#1a1533 0,transparent 55%),radial-gradient(900px circle at 105% 115%,#0d2233 0,transparent 60%),linear-gradient(180deg,#0d1421,#0a0f1a)}
+    .video-head{display:flex;align-items:center;gap:11px;padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}
+    .video-mark{width:32px;height:32px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;box-shadow:0 6px 18px #7c3aed44,inset 0 1px 0 #ffffff33}
+    .video-head-t{min-width:0;display:flex;flex-direction:column;gap:1px}
+    .video-head-t strong{font-size:14px;letter-spacing:-.01em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .video-head-t span{font-size:10.5px;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+    .video-srv{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 11px;border-radius:99px;border:1px solid var(--line2);background:#0b111d;color:var(--muted);font-family:var(--mono);font-size:11px;white-space:nowrap}
+    .video-srv::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--dim);flex:0 0 auto}
+    .video-srv.on{border-color:#34d39955;color:var(--green)}
+    .video-srv.on::before{background:var(--green);box-shadow:0 0 8px #34d39988}
+    .video-srv.off{color:var(--dim)}
+    .video-srv.off::before{background:var(--red);box-shadow:0 0 8px #fb718566}
+    .video-head .spacer{flex:1 1 auto;min-width:0}
+    .video-head .icon-btn{flex:0 0 auto}
+    #videoServerStop{display:none}
+    .video-page-card.running #videoServerStart{display:none}
+    .video-page-card.running #videoServerStop{display:inline-flex}
+    #videoServerStart{border-color:#34d39955;color:var(--green)}
+    #videoServerStart:hover{border-color:#34d399aa;box-shadow:0 0 0 1px #34d39933,0 6px 16px #34d39926}
+    #videoServerStop{border-color:#f8717155;color:#ff9c96}
+    #videoServerStop:hover{border-color:#f87171aa;box-shadow:0 0 0 1px #f8717133,0 6px 16px #f8717126}
     .video-wrap{display:flex;flex:1;min-height:0}
-    .video-chat{flex:0 0 420px;max-width:46%;min-width:300px;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0}
-    .video-chat-log{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:0}
-    .video-msg{max-width:92%;padding:9px 12px;border-radius:11px;font-size:13px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
-    .video-msg.user{align-self:flex-end;background:var(--accent-soft);border:1px solid var(--line2);color:var(--text)}
-    .video-msg.ai{align-self:flex-start;background:#101a2e;border:1px solid var(--line2);color:var(--text)}
-    .video-msg .vmeta{display:block;margin-top:5px;font-size:10.5px;color:var(--dim);font-family:var(--mono)}
-    .video-msg.prompt-msg{font-family:var(--mono);font-size:11.5px;color:var(--fg2)}
-    .video-composer{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
-    .video-composer textarea{flex:1;resize:none;height:42px;border:1px solid var(--line2);border-radius:9px;background:#0b111d;color:var(--text);padding:9px 11px;font:inherit;font-size:13px;outline:none}
-    .video-composer textarea:focus{border-color:var(--accent-hi);box-shadow:0 0 0 3px #2dd4ee22}
-    .video-send{flex:0 0 auto;height:42px;padding:0 16px;border-radius:9px;border:1px solid #b79cff55;background:linear-gradient(135deg,#2a2450,#1c1838);color:#d2c7ff;font-weight:600;cursor:pointer;transition:box-shadow .15s,color .15s,transform .15s}
-    .video-send:hover{color:#fff;box-shadow:0 0 0 1px #b79cff44,0 8px 22px #b79cff2e;transform:translateY(-1px)}
+    .video-chat{flex:0 0 400px;max-width:46%;min-width:300px;display:flex;flex-direction:column;border-right:1px solid var(--line);min-height:0;background:#090e19aa}
+    .video-chat-head{display:flex;align-items:center;justify-content:space-between;padding:11px 14px 9px}
+    .video-chat-head .lbl{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:600}
+    .video-chat-head .hint{font-size:10.5px;color:var(--dim)}
+    .video-chat-log{flex:1;overflow:auto;padding:4px 14px 12px;display:flex;flex-direction:column;gap:9px;min-height:0}
+    .video-msg{max-width:94%;padding:9px 12px;border-radius:12px;font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+    .video-msg.user{align-self:flex-end;background:linear-gradient(135deg,#2b2454,#1d1838);border:1px solid #4b3f8a;color:#e6e1ff;box-shadow:0 6px 16px #00000040,inset 0 1px 0 #ffffff12;border-bottom-right-radius:4px}
+    .video-msg.ai{align-self:flex-start;background:#0e1526;border:1px solid var(--line2);color:var(--fg2);border-bottom-left-radius:4px}
+    .video-msg .vmeta{display:block;margin-top:5px;font-size:10px;color:var(--dim);font-family:var(--mono)}
+    .video-msg.prompt-msg{font-family:var(--mono);font-size:11px;color:#c7baff;background:#171331;border-color:#3d2f6e}
+    .video-chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+    .video-chip{border:1px solid var(--line2);border-radius:99px;background:#0e1626;color:var(--fg2);font-size:10.5px;padding:4px 10px;cursor:pointer;text-align:left;transition:border-color .15s,color .15s,transform .15s}
+    .video-chip:hover{border-color:#8b5cf688;color:#d2c7ff;transform:translateY(-1px)}
+    .video-composer{padding:10px 12px 12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px;background:#0b101caa}
+    .video-idea{width:100%;resize:none;min-height:64px;max-height:150px;border:1px solid var(--line2);border-radius:11px;background:#0b111d;color:var(--text);padding:10px 12px;font:inherit;font-size:13px;line-height:1.5;outline:none;transition:border-color .15s,box-shadow .15s}
+    .video-idea:focus{border-color:#8b5cf6aa;box-shadow:0 0 0 3px #8b5cf622}
+    .video-send{width:100%;height:38px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;border:0;background:linear-gradient(135deg,#7c3aed,#4f46e5 60%,#6d28d9);color:#fff;font-weight:600;font-size:13px;cursor:pointer;box-shadow:0 8px 22px #7c3aed44,inset 0 1px 0 #ffffff33;transition:filter .15s,transform .15s,box-shadow .15s}
+    .video-send:hover{filter:brightness(1.12);box-shadow:0 10px 26px #7c3aed66,inset 0 1px 0 #ffffff33;transform:translateY(-1px)}
+    .video-send:active{transform:translateY(0) scale(.98)}
     .video-send:disabled{opacity:.5;pointer-events:none}
-    .video-preview{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0}
-    .video-preview-body{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px;min-height:0}
-    .video-preview-body video{max-width:100%;max-height:calc(100% - 44px);border-radius:10px;border:1px solid var(--line);background:#000}
-    .video-meta{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;word-break:break-all}
-    .video-progress{display:flex;flex-direction:column;align-items:center;gap:12px;padding:30px 16px;text-align:center}
-    .video-spinner{width:34px;height:34px;border-radius:50%;border:3px solid var(--line2);border-top-color:var(--accent-hi);animation:spin 1s linear infinite;box-shadow:0 0 18px #2dd4ee33}
+    .video-hist-wrap{border-top:1px solid var(--line);padding:9px 14px 12px}
+    .video-hist-wrap .lbl{display:block;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:600;margin-bottom:7px}
+    .video-hist{display:flex;gap:6px;overflow-x:auto;padding-bottom:3px}
+    .video-hist:empty{display:none}
+    .video-hist::-webkit-scrollbar{height:6px}
+    .video-hist::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:3px}
+    .video-hitem{flex:0 0 auto;width:108px;border:1px solid var(--line2);border-radius:8px;background:#0e1626;padding:0 0 5px;cursor:pointer;text-align:center;overflow:hidden;transition:border-color .15s,transform .15s}
+    .video-hitem:hover{border-color:#8b5cf688;transform:translateY(-1px)}
+    .video-hitem.on{border-color:#8b5cf6aa;box-shadow:0 0 0 1px #8b5cf644}
+    .video-hitem .vh-th{width:100%;height:44px;object-fit:cover;display:block;background:#05070f;border-bottom:1px solid var(--line)}
+    .video-hitem .vh-st{width:100%;height:44px;display:grid;place-items:center;font-size:15px;border-bottom:1px solid var(--line);background:#0b111d}
+    .video-hitem .vh-lb{display:block;padding:4px 5px 0;font-family:var(--mono);font-size:9.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .video-hitem.err .vh-lb{color:var(--red)}
+    .video-preview{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0;background:radial-gradient(500px circle at 50% 0%,#12102a 0,transparent 70%)}
+    .video-prev-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+    .video-prev-head .fp{font-family:var(--mono);font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+    .video-prev-meta{flex:0 0 auto;font-family:var(--mono);font-size:10.5px;color:var(--dim);white-space:nowrap}
+    .video-preview-body{flex:1;overflow:auto;padding:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;min-height:0}
+    .video-preview-body video{max-width:100%;max-height:calc(100% - 44px);border-radius:12px;border:1px solid #24325a;background:#000;box-shadow:0 24px 60px #00000080,0 0 0 1px #00000066}
+    .video-empty{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;color:var(--muted);font-size:12.5px;max-width:340px}
+    .video-empty .ve-ic{width:58px;height:58px;border-radius:16px;display:grid;place-items:center;color:#8b5cf6;background:linear-gradient(160deg,#1c1533,#120f22);border:1px solid #3d2f6e;box-shadow:0 12px 32px #7c3aed2e}
+    .video-progress{display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px 16px;text-align:center;max-width:420px}
+    .video-spinner{width:44px;height:44px;border-radius:50%;border:3px solid #2a2444;border-top-color:#a78bfa;border-right-color:#8b5cf6;animation:spin 1s linear infinite;box-shadow:0 0 24px #8b5cf633}
     @keyframes spin{to{transform:rotate(360deg)}}
-    .video-progress .vp-step{font-size:13px;color:var(--text)}
-    .video-progress .vp-note{font-size:11.5px;color:var(--dim);font-family:var(--mono)}
+    .video-progress .vp-step{font-size:14px;font-weight:600;color:var(--text)}
+    .video-progress .vp-note{font-size:11.5px;color:var(--dim);font-family:var(--mono);word-break:break-word}
+    .video-progress .vp-bar{width:240px;height:6px;border-radius:99px;background:#1a1830;overflow:hidden}
+    .video-progress .vp-bar i{display:block;height:100%;width:35%;border-radius:99px;background:linear-gradient(90deg,#7c3aed,#a78bfa);animation:vpulse 1.6s ease-in-out infinite}
+    @keyframes vpulse{0%,100%{transform:translateX(-30%)}50%{transform:translateX(120%)}}
+    .video-meta{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;word-break:break-all;max-width:640px;background:#0b111d99;border:1px solid var(--line);border-radius:10px;padding:9px 12px}
     @media(max-width:820px){
       .video-page-card{height:94dvh}
       .video-wrap{flex-direction:column}
-      .video-chat{flex:0 0 42%;max-width:none;border-right:0;border-bottom:1px solid var(--line)}
+      .video-chat{flex:0 0 44%;max-width:none;border-right:0;border-bottom:1px solid var(--line)}
       .video-preview{flex:1 1 auto}
+      .video-chips,.video-hist-wrap{display:none}
+      .video-head .icon-btn{padding:0 8px}
+      .video-head-t span{display:none}
     }
     .overlay{position:fixed;z-index:30;inset:0;background:#02061099;display:grid;place-items:center;padding:16px;backdrop-filter:blur(4px)}
     .overlay-card{width:min(860px,92vw);max-height:84vh;max-height:84dvh;display:flex;flex-direction:column;border:1px solid var(--line2);border-radius:14px;background:linear-gradient(180deg,#0d1421,#0a0f1a);box-shadow:var(--shadow-lg),0 0 0 1px #00000040;animation:drawer-in .2s ease}
@@ -694,17 +749,11 @@ export const DASHBOARD_HTML = `<!doctype html>
         </button>
       </div>
       <div class="rail-body">
-        <dl style="margin:0">
-          <div class="row"><dt>Provider</dt><dd id="rProvider">—</dd></div>
-          <div class="row"><dt>Model</dt><dd class="mono" id="rModel">—</dd></div>
-          <div class="row"><dt>Mode</dt><dd id="rMode">Act</dd></div>
-          <div class="row"><dt>Session</dt><dd class="mono" id="rSession">new</dd></div>
-          <div class="row"><dt>Workspace</dt><dd class="mono" id="workspacePath" title="~">~</dd></div>
-        </dl>
-        <div class="sect">
+        <div class="sect sect-first">
           <div class="sect-h"><span>Context</span><em id="ctxPct">—</em></div>
           <div class="bar"><i id="ctxFill"></i></div>
           <div class="bar-n"><span id="ctxUsed">—</span><span id="ctxTotal">—</span></div>
+          <button class="wide" id="compactRail" title="Summarize history to shrink the context window">Compact context</button>
           <div class="ug" id="usageGrid"></div>
           <div class="empty-note" id="lifetimeUsage">Lifetime usage loading…</div>
         </div>
@@ -789,30 +838,49 @@ export const DASHBOARD_HTML = `<!doctype html>
   </div>
   <div class="overlay hidden" id="videoPage">
     <div class="overlay-card video-page-card">
-      <div class="overlay-head"><strong>Video generation</strong><span class="muted">MiniMax H3 · Colab T4</span>
-        <span style="flex:1"></span>
-        <span class="muted mono" id="videoServerState" title="H3 server status">server: ?</span>
-        <button class="icon-btn" id="videoServerStart">Start H3 server</button>
+      <div class="video-head">
+        <span class="video-mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 10.5 5-3v9l-5-3"></path><rect x="3" y="5.5" width="13" height="13" rx="2.5"></rect></svg></span>
+        <div class="video-head-t"><strong>Video generation</strong><span>MiniMax H3 · Colab T4</span></div>
+        <span class="spacer"></span>
+        <span class="video-srv" id="videoServerState" title="H3 server status">server: ?</span>
+        <button class="icon-btn" id="videoServerStart">Start server</button>
         <button class="icon-btn" id="videoServerStop">Stop</button>
         <button class="icon-btn" id="videoClose">Close</button>
       </div>
       <div class="video-wrap">
         <div class="video-chat">
+          <div class="video-chat-head"><span class="lbl">Prompt</span><span class="hint">render ≈ 15–25 min</span></div>
           <div class="video-chat-log" id="videoLog"><div class="video-msg ai">Describe a video and hit Generate — MiniMax H3 renders it on the Colab T4. Paste a full H3 prompt (with a [0s-1.5s] timeline) if you want exact control. Renders take ~15–25 min; the page stays live while it works. Start the H3 server first, or just Generate — the pipeline starts it for you.</div></div>
-          <div class="video-composer">
-            <textarea id="videoIdea" rows="2" placeholder="e.g. a tiny robot watering plants on a rooftop garden at dawn" autocomplete="off"></textarea>
-            <button class="video-send" id="videoSend">Generate</button>
+          <div class="video-chips" id="videoChips">
+            <button class="video-chip" data-idea="a tiny robot watering plants on a rooftop garden at dawn, golden hour light">🤖 robot garden</button>
+            <button class="video-chip" data-idea="a paper boat drifting down a rainy gutter, macro lens, cinematic">⛵ paper boat</button>
+            <button class="video-chip" data-idea="neon koi fish swimming through a dark city skyline at night">🎏 neon koi</button>
+            <button class="video-chip" data-idea="a campfire crackling under the milky way, wide shot, slow zoom out">🔥 campfire</button>
           </div>
+          <div class="video-composer">
+            <textarea class="video-idea" id="videoIdea" rows="3" placeholder="Describe your video… e.g. a tiny robot watering plants on a rooftop garden at dawn" autocomplete="off"></textarea>
+            <button class="video-send" id="videoSend">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 3 14 9-14 9V3z"></path></svg>
+              Generate
+            </button>
+          </div>
+          <div class="video-hist-wrap" id="videoHistWrap"><span class="lbl">Renders</span><div class="video-hist" id="videoHist"></div></div>
         </div>
         <div class="video-preview">
-          <div class="files-prev-head">
+          <div class="video-prev-head">
             <span class="fp" id="videoPrevTitle">Preview</span>
-            <span class="files-prev-meta" id="videoPrevMeta"></span>
+            <span class="video-prev-meta" id="videoPrevMeta"></span>
+            <span class="spacer"></span>
             <span class="files-prev-actions">
               <a class="files-dl-btn" id="videoDownload" href="#" download hidden>⬇ Download</a>
             </span>
           </div>
-          <div class="video-preview-body" id="videoPrevBody"><div class="files-empty">Your video will appear here once the render finishes.</div></div>
+          <div class="video-preview-body" id="videoPrevBody">
+            <div class="video-empty">
+              <span class="ve-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m16 10.5 5-3v9l-5-3"></path><rect x="3" y="5.5" width="13" height="13" rx="2.5"></rect></svg></span>
+              Your video will appear here once the render finishes.
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -902,7 +970,7 @@ export const DASHBOARD_HTML = `<!doctype html>
       return MONTHS[d.getMonth()]+' '+d.getDate()+' · '+hh+':'+mm+(tail?' · '+tail:'');
     }
     function setText(id,v){const el=$(id);if(el)el.textContent=v}
-    function setTitle(t){t=t||'';setText('sessionTitle',t||'New chat');setText('rSession',t||'new');document.title=t?t+' · BrosAI':'BrosAI Dashboard'}
+    function setTitle(t){t=t||'';setText('sessionTitle',t||'New chat');document.title=t?t+' · BrosAI':'BrosAI Dashboard'}
     async function api(path,options){const r=await fetch(path,options);let d={};try{d=await r.json()}catch{}if(!r.ok)d.error=d.error||\`HTTP \${r.status}\`;return d}
     function fmtTok(n){return n>=1000?(n/1000).toFixed(1)+'k':String(n)}
     function fmtUsage(){const cost=usage.cost==null?'—':'$'+usage.cost.toFixed(2);setText('usageTop',\`\${fmtTok(usage.input+usage.output)} tok · \${cost}\`);renderRail()}
@@ -925,11 +993,9 @@ export const DASHBOARD_HTML = `<!doctype html>
         $('provider').innerHTML=providers.map(p=>\`<option value="\${esc(p.id)}" \${p.active?'selected':''}>\${esc(p.name)}\${p.model?' · '+esc(p.model):''}\${p.keyRequired&&!p.configured?' (key missing)':''}</option>\`).join('');
         const act=providers.find(p=>p.active)||{};
         setText('modelPill',act.model||act.name||'model');
-        setText('rProvider',act.name||'—');
-        setText('rModel',act.model||'—');
         const cwd=s.cwd||'~';window._cwd=cwd;
         const cwdEl=$('cwd');cwdEl.textContent=cwd;cwdEl.title=cwd;
-        const ws=$('workspacePath');ws.textContent=baseName(cwd);ws.title=cwd;
+        const ws=$('workspacePath');if(ws){ws.textContent=baseName(cwd);ws.title=cwd}
         const accountName=s.user?.name||baseName(cwd);
         setText('userName',accountName);
         setText('userAv',(accountName||'BR').split(/\\s+/).map(x=>x[0]||'').join('').slice(0,2).toUpperCase());
@@ -970,7 +1036,6 @@ export const DASHBOARD_HTML = `<!doctype html>
       document.querySelectorAll('#mode button').forEach(b=>b.classList.toggle('on',b.dataset.mode===mode));
       $('mode').classList.toggle('plan-on',mode==='plan');
       $('modeBanner').classList.toggle('show',mode==='plan');
-      setText('rMode',mode==='plan'?'Plan':'Act');
     }
     function renderRail(){
       const pct=ctx&&ctx.window?Math.min(100,Math.round(ctx.tokens/ctx.window*100)):0;
@@ -1446,12 +1511,23 @@ export const DASHBOARD_HTML = `<!doctype html>
         $('videoPrevTitle').textContent='Rendering…';
         $('videoPrevMeta').textContent=j.session?('session: '+j.session):'';
         $('videoDownload').hidden=true;
-        body.innerHTML=\`<div class="video-progress"><div class="video-spinner"></div><div class="vp-step">\${esc(videoStageLabel(j.status))}</div><div class="vp-note">\${esc(j.progress||'')}</div></div>\`;
+        body.innerHTML=\`<div class="video-progress"><div class="video-spinner"></div><div class="vp-step">\${esc(videoStageLabel(j.status))}</div><div class="vp-bar"><i></i></div><div class="vp-note">\${esc(j.progress||'')}</div></div>\`;
       }
     }
     function renderVideoJobs(){
       videoBusy=videoJobs.some(j=>!['done','error'].includes(j.status));
       $('videoSend').disabled=videoBusy;
+      $('videoPage').querySelector('.video-page-card').classList.toggle('running',videoBusy);
+      const strip=$('videoHist');strip.innerHTML='';
+      for(const j of videoJobs.slice(0,10)){
+        const b=document.createElement('button');b.className='video-hitem'+(j.status==='error'?' err':'');
+        const icon=j.status==='done'?'✓':j.status==='error'?'✕':'⏳';
+        const label=j.status==='done'?new Date(j.startedAt*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):j.status;
+        b.innerHTML=(j.status==='done'&&j.file?\`<img class="vh-th" loading="lazy" alt="" src="/api/file?path=\${encodeURIComponent(j.file)}">\`:\`<span class="vh-st">\${icon}</span>\`)+\`<span class="vh-lb">\${esc(label)}</span>\`;
+        b.title=j.idea;
+        b.onclick=()=>{const i=videoJobs.indexOf(j);strip.children[i]?.classList.add('on');renderVideoJob(j);setTimeout(()=>strip.children[i]?.classList.remove('on'),900)};
+        strip.appendChild(b);
+      }
       const active=videoJobs.find(j=>!['done','error'].includes(j.status));
       if(active)renderVideoJob(active);
       else if(videoJobs[0])renderVideoJob(videoJobs[0]);
@@ -1474,14 +1550,17 @@ export const DASHBOARD_HTML = `<!doctype html>
     }
     $('videoSend').onclick=submitVideo;
     $('videoIdea').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submitVideo()}});
+    $('videoIdea').addEventListener('input',()=>{$('videoIdea').style.height='auto';$('videoIdea').style.height=Math.min($('videoIdea').scrollHeight,150)+'px'});
+    document.querySelectorAll('.video-chip').forEach(ch=>ch.onclick=()=>{$('videoIdea').value=ch.dataset.idea;$('videoIdea').focus()});
     async function refreshVideoServer(){
       try{const s=await api('/api/video/server');const el=$('videoServerState');
+        el.classList.toggle('on',!!s.running);el.classList.toggle('off',!s.running);
         el.textContent='server: '+(s.running?'running':'stopped')+(s.session?' · '+s.session:'');
         el.title=s.detail||'';
         $('videoServerStart').disabled=!!s.running;$('videoServerStop').disabled=!s.running;
       }catch{}
     }
-    $('videoServerStart').onclick=async()=>{$('videoServerStart').disabled=true;$('videoServerState').textContent='server: starting…';const s=await api('/api/video/server/start',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});$('videoServerState').textContent='server: '+(s.running?'running':'failed');$('videoServerState').title=s.detail||'';if(!s.running)addVideoMsg('ai','Could not start the H3 server: '+(s.detail||'unknown error'));refreshVideoServer()};
+    $('videoServerStart').onclick=async()=>{$('videoServerStart').disabled=true;const el=$('videoServerState');el.classList.remove('on');el.classList.add('off');el.textContent='server: starting…';const s=await api('/api/video/server/start',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});el.textContent='server: '+(s.running?'running':'failed');el.title=s.detail||'';el.classList.toggle('on',!!s.running);el.classList.toggle('off',!s.running);if(!s.running)addVideoMsg('ai','Could not start the H3 server: '+(s.detail||'unknown error'));refreshVideoServer()};
     $('videoServerStop').onclick=async()=>{const s=await api('/api/video/server/stop',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});refreshVideoServer()};
     const openVideo=()=>{closeSheets();connectVideoStream();loadVideoJobs();refreshVideoServer();$('videoPage').classList.remove('hidden');setTimeout(()=>$('videoIdea').focus(),50)};
     const closeVideo=()=>$('videoPage').classList.add('hidden');
