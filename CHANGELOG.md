@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.87] — 2027-01-02
+
+### Added
+
+- feat: per-workspace skill selection in the dashboard chatbox
+
+
 ## [v0.6.86] — 2027-01-02
 
 ### Added
