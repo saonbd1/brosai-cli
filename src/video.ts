@@ -18,6 +18,7 @@ import { promisify } from "node:util";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readConfig } from "./config.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -46,6 +47,90 @@ let activeJob: VideoJob | null = null;
 
 const SESSION_NAME = process.env.BROS_H3_SESSION?.trim() || "h3-video";
 const COLAB_BIN = process.env.BROS_COLAB_BIN?.trim() || "colab";
+
+/* ---------------- HTTP transport (base URL + API key) ----------------
+ * When BROS_H3_BASE_URL (+ BROS_H3_API_KEY) is set — or a provider named
+ * "h3" has baseUrl/apiKey stored — renders go over plain HTTP to the
+ * notebook's auth proxy (cells 4–5 of MiniMax-H3-Colab.ipynb) instead of
+ * driving the `colab` CLI. The proxy requires
+ * `Authorization: Bearer <key>`; videos are fetched via /view. */
+
+function h3HttpConfig(): { baseUrl: string; apiKey: string } | null {
+  const base = process.env.BROS_H3_BASE_URL?.trim();
+  const key = process.env.BROS_H3_API_KEY?.trim();
+  if (base && key) return { baseUrl: base.replace(/\/$/, ""), apiKey: key };
+  try {
+    const s = readConfig().providers.h3?.settings;
+    if (s?.baseUrl?.trim() && s?.apiKey?.trim()) {
+      return { baseUrl: s.baseUrl.trim().replace(/\/$/, ""), apiKey: s.apiKey.trim() };
+    }
+  } catch {}
+  return null;
+}
+
+export function h3HttpConfigured(): boolean {
+  return h3HttpConfig() !== null;
+}
+
+async function h3HttpFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const cfg = h3HttpConfig();
+  if (!cfg) throw new Error("no H3 base URL + API key configured");
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), init.method === "GET" && path.startsWith("/view") ? 600_000 : 120_000);
+  try {
+    return await fetch(`${cfg.baseUrl}${path}`, {
+      ...init,
+      signal: init.signal ?? ac.signal,
+      headers: { authorization: `Bearer ${cfg.apiKey}`, ...(init.headers ?? {}) },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function h3HttpJson(path: string, init: RequestInit = {}): Promise<any> {
+  const res = await h3HttpFetch(path, init);
+  if (!res.ok) throw new Error(`H3 HTTP ${res.status} on ${path}: ${(await res.text().catch(() => "")).slice(0, 200)}`);
+  return res.json();
+}
+
+async function h3HttpRender(prompt: string, signal?: AbortSignal): Promise<{ filename: string; buf: Buffer }> {
+  const wf = buildPreviewWorkflow() as any;
+  wf["131"].inputs.prompt = prompt;
+  wf["156"].inputs.prompt = prompt;
+  wf["129"].inputs.noise_seed = Math.floor(Math.random() * 1e9);
+  wf["92"].inputs.filename_prefix = "video/H3_http";
+  const resp = await h3HttpJson("/prompt", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ prompt: wf, client_id: "h3-dashboard" }),
+    signal,
+  });
+  const pid = resp.prompt_id;
+  if (!pid) throw new Error("H3 server did not return a prompt_id");
+  const deadline = Date.now() + 45 * 60_000;
+  let first = true;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) throw new Error("cancelled");
+    if (!first) await new Promise((r) => setTimeout(r, 30_000));
+    first = false;
+    const h = await h3HttpJson(`/history/${pid}`).catch(() => ({}));
+    const entry = h?.[pid];
+    if (entry?.status?.completed) {
+      const out = entry.outputs?.["92"]?.images?.[0];
+      if (!out) throw new Error("render completed but no output video was reported");
+      const qs = new URLSearchParams({ filename: out.filename, subfolder: out.subfolder ?? "", type: out.type ?? "output" });
+      const res = await h3HttpFetch(`/view?${qs.toString()}`, { signal });
+      if (!res.ok) throw new Error(`H3 download HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      return { filename: out.filename, buf };
+    }
+    if (entry?.status?.status_str === "error") {
+      throw new Error("H3 render failed on the server: " + JSON.stringify(entry.status?.messages ?? []).slice(0, 240));
+    }
+  }
+  throw new Error("render timed out after 45 min");
+}
 
 function setStatus(job: VideoJob, status: VideoJob["status"], progress?: string): void {
   job.status = status;
@@ -265,6 +350,23 @@ async function runJob(job: VideoJob, opts: { cwd: string; signal?: AbortSignal }
     job.prompt = prompt;
     setStatus(job, "enhancing", `Prompt ready via ${via}`);
 
+    // HTTP path: base URL + API key configured — no colab CLI involved.
+    if (h3HttpConfigured()) {
+      const cfg = h3HttpConfig()!;
+      job.session = cfg.baseUrl;
+      setStatus(job, "rendering", `Submitting to ${cfg.baseUrl}…`);
+      const { filename, buf } = await h3HttpRender(prompt, signal);
+      setStatus(job, "downloading", `Downloaded ${filename} (${Math.round(buf.length / 1024)}KB) — saving…`);
+      const outDir = join(opts.cwd, "generated", "videos");
+      mkdirSync(outDir, { recursive: true });
+      const localName = `h3-${job.id}.mp4`;
+      writeFileSync(join(outDir, localName), buf);
+      job.file = `generated/videos/${localName}`;
+      job.durationSec = 5.17;
+      setStatus(job, "done", "Done");
+      return;
+    }
+
     setStatus(job, "provisioning", `Starting a T4 session (${SESSION_NAME})…`);
     const session = await ensureSession(signal);
     job.session = session;
@@ -359,8 +461,18 @@ async function runScriptOnce(session: string, name: string, content: string, tim
   return stdout;
 }
 
-/** Is the H3 (ComfyUI) server running on the Colab session? */
+/** Is the H3 (ComfyUI) server running? HTTP mode probes the base URL;
+ *  CLI mode probes the Colab session. */
 export async function h3ServerStatus(): Promise<H3ServerState> {
+  const cfg = h3HttpConfig();
+  if (cfg) {
+    try {
+      await h3HttpJson("/object_info");
+      return { running: true, session: cfg.baseUrl, detail: "H3 server answering at base URL" };
+    } catch (e) {
+      return { running: false, session: cfg.baseUrl, detail: shortError(e) };
+    }
+  }
   try {
     const { stdout } = await runColab(["sessions"], 60_000);
     if (!stdout.includes(`[${SESSION_NAME}]`)) {
@@ -377,8 +489,19 @@ export async function h3ServerStatus(): Promise<H3ServerState> {
 }
 
 /** Start the H3 server: create/reuse the T4 session, install weights if
- *  needed, and launch ComfyUI. Safe to call when already running. */
+ *  needed, and launch ComfyUI. Safe to call when already running.
+ *  In HTTP mode the server is managed by the notebook itself — this just
+ *  verifies reachability. */
 export async function startH3Server(): Promise<H3ServerState> {
+  const cfg = h3HttpConfig();
+  if (cfg) {
+    try {
+      await h3HttpJson("/object_info");
+      return { running: true, session: cfg.baseUrl, detail: "H3 server already reachable at base URL" };
+    } catch {
+      return { running: false, session: cfg.baseUrl, detail: "base URL unreachable — start cells 3–5 in the notebook" };
+    }
+  }
   try {
     const session = await ensureSession();
     if (!(await checkInstalled(session))) {
@@ -398,8 +521,12 @@ export async function startH3Server(): Promise<H3ServerState> {
 }
 
 /** Stop the ComfyUI process on the VM (the Colab session itself stays alive
- *  so weights remain installed for the next start). */
+ *  so weights remain installed for the next start). In HTTP mode there is no
+ *  local control — the notebook owns the server. */
 export async function stopH3Server(): Promise<H3ServerState> {
+  if (h3HttpConfig()) {
+    return { running: true, session: h3HttpConfig()!.baseUrl, detail: "HTTP mode: stop the server from the notebook (pkill -f main.py)" };
+  }
   try {
     const { stdout } = await runColab(["sessions"], 60_000);
     if (!stdout.includes(`[${SESSION_NAME}]`)) {
