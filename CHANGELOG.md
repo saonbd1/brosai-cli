@@ -3,6 +3,17 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.86] — 2027-01-02
+
+### Added
+
+- feat: dashboard video-generation page redesign
+
+### Fixed
+
+- fix: refuse known-doomed shell commands up front with the fix in the hint
+
+
 ## [v0.6.85] — 2027-01-02
 
 ### Added
