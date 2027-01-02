@@ -3,6 +3,13 @@
 All notable changes to BrosAi prebuilt binaries (`brosai.exe` / `brosai-linux`).
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); tags match `vX.Y.Z`.
 
+## [v0.6.84] — 2027-01-02
+
+### Added
+
+- feat: H3 video over HTTP (base URL + API key)
+
+
 ## [v0.6.83] — 2027-01-02
 
 ### Added
